@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <thread>
@@ -15,6 +16,7 @@
 #include "datadog/core.h"
 #include "datadog/logging.h"
 
+#include "datadog/c/network_adapter_glue.hpp"
 #include "datadog/impl/core/platform/system_info.hpp"
 #include "datadog/impl/types/diagnostics.hpp"
 
@@ -54,10 +56,142 @@ TEST_CASE("dd_core null safety", "[unit][core][c-api]") {
   SECTION("M safely do nothing W target object is null") {
     REQUIRE(dd_core_create(nullptr, DD_TRACKING_CONSENT_PENDING) == nullptr);
     dd_core_destroy(nullptr);
+    REQUIRE(
+        dd_core_create_network_adapter(
+            nullptr, DD_TRACE_INJECTION_POLICY_ALL, 50.0F, nullptr
+        ) == nullptr
+    );
+    dd_network_adapter_destroy(nullptr);
 
     dd_core_set_tracking_consent(nullptr, DD_TRACKING_CONSENT_GRANTED);
     REQUIRE(dd_core_start(nullptr) == false);
     dd_core_stop(nullptr);
+  }
+}
+
+TEST_CASE("dd_core_create_network_adapter", "[unit][core][tracing][c-api]") {
+  auto test = CoreTestHarness::Init();
+  std::unique_ptr<dd_core_t, decltype(&dd_core_destroy)> core(
+      CoreTestHarness::WrapForC(test), dd_core_destroy
+  );
+  using AdapterPtr =
+      std::unique_ptr<dd_network_adapter_t, decltype(&dd_network_adapter_destroy)>;
+  AdapterPtr adapter(
+      dd_core_create_network_adapter(
+          core.get(), DD_TRACE_INJECTION_POLICY_ALL, 50.0F, nullptr
+      ),
+      dd_network_adapter_destroy
+  );
+  REQUIRE(adapter);
+  REQUIRE(adapter->impl);
+
+  SECTION("M create distinct adapters W custom hosts supplied") {
+    const dd_first_party_host_t entries[] = {
+        {"example.com", DD_TRACING_HEADER_TYPES_TRACE_CONTEXT}
+    };
+    const dd_first_party_hosts_t hosts{entries, 1};
+    AdapterPtr custom_adapter(
+        dd_core_create_network_adapter(
+            core.get(), DD_TRACE_INJECTION_POLICY_SAMPLED, 75.0F, &hosts
+        ),
+        dd_network_adapter_destroy
+    );
+    REQUIRE(custom_adapter);
+    REQUIRE(custom_adapter->impl);
+    REQUIRE(custom_adapter->impl != adapter->impl);
+  }
+
+  SECTION("M create an adapter W custom hosts are explicitly empty") {
+    const dd_first_party_hosts_t hosts{nullptr, 0};
+    AdapterPtr custom_adapter(
+        dd_core_create_network_adapter(
+            core.get(), DD_TRACE_INJECTION_POLICY_ALL, 50.0F, &hosts
+        ),
+        dd_network_adapter_destroy
+    );
+    REQUIRE(custom_adapter);
+    REQUIRE(custom_adapter->impl);
+  }
+
+  SECTION("M return null W Core has no implementation") {
+    core->impl.reset();
+    REQUIRE(
+        dd_core_create_network_adapter(
+            core.get(), DD_TRACE_INJECTION_POLICY_ALL, 50.0F, nullptr
+        ) == nullptr
+    );
+  }
+
+  SECTION("M release the implementation W adapter is destroyed after Core") {
+    std::weak_ptr<datadog::impl::NetworkAdapter> impl = adapter->impl;
+    core.reset();
+    REQUIRE(!impl.expired());
+    adapter.reset();
+    REQUIRE(impl.expired());
+  }
+}
+
+TEST_CASE("dd_core_config first-party hosts", "[unit][core][tracing][c-api]") {
+  std::unique_ptr<dd_core_config_t, decltype(&dd_core_config_destroy)> config(
+      dd_core_config_create("token", "service", "env"), dd_core_config_destroy
+  );
+  REQUIRE(config);
+  const dd_first_party_host_t entries[] = {
+      {"example.com", DD_TRACING_HEADER_TYPES_B3},
+      {"example.org", DD_TRACING_HEADER_TYPES_DEFAULT}
+  };
+  const dd_first_party_hosts_t hosts{entries, 2};
+  auto check_copy = [](const dd_first_party_hosts_t& input,
+                       const FirstPartyHosts& copy) {
+    const auto& copied_entries = CoreTestHarness::GetFirstPartyHostEntries(copy);
+
+    REQUIRE(copied_entries.size() == input.count);
+
+    if (copied_entries.size() != 0) {
+      REQUIRE(
+          static_cast<const void*>(copied_entries.data()) !=
+          static_cast<const void*>(input.entries)
+      );
+    }
+
+    for (size_t i = 0; i < input.count; ++i) {
+      REQUIRE(copied_entries[i].host == input.entries[i].host);
+      REQUIRE(
+          static_cast<dd_tracing_header_types_t>(copied_entries[i].header_types) ==
+          input.entries[i].header_types
+      );
+      REQUIRE(
+          static_cast<const void*>(copied_entries[i].host.data()) !=
+          static_cast<const void*>(input.entries[i].host)
+      );
+    }
+  };
+
+  SECTION("M leave hosts unset W setter is not called") {
+    REQUIRE_FALSE(CoreTestHarness::GetFirstPartyHosts(config->config).has_value());
+  }
+
+  SECTION("M store hosts and header types W setter is called") {
+    dd_core_config_set_first_party_hosts(config.get(), &hosts);
+    const auto& config_fph_optional =
+        CoreTestHarness::GetFirstPartyHosts(config->config);
+    REQUIRE(config_fph_optional.has_value());
+    check_copy(hosts, *config_fph_optional);
+  }
+
+  SECTION("M replace the entries W hosts are set multiple times") {
+    const dd_first_party_host_t new_entries[] = {
+        {"test.com", DD_TRACING_HEADER_TYPES_B3_MULTI}
+    };
+    const dd_first_party_hosts_t new_hosts{new_entries, 1};
+
+    dd_core_config_set_first_party_hosts(config.get(), &hosts);
+    dd_core_config_set_first_party_hosts(config.get(), &new_hosts);
+
+    const auto& config_fph_optional =
+        CoreTestHarness::GetFirstPartyHosts(config->config);
+    REQUIRE(config_fph_optional.has_value());
+    check_copy(new_hosts, *config_fph_optional);
   }
 }
 
@@ -591,6 +725,9 @@ TEST_CASE("dd_core_config null safety", "[unit][core][c-api]") {
     dd_core_config_set_env(nullptr, "env");
     dd_core_config_set_version(nullptr, "1.0.0");
     dd_core_config_set_variant(nullptr, "variant");
+    const dd_first_party_hosts_t hosts{nullptr, 0};
+    dd_core_config_set_first_party_hosts(nullptr, &hosts);
+    dd_core_config_set_first_party_hosts(nullptr, nullptr);
     dd_core_config_set_batch_size(nullptr, DD_BATCH_SIZE_SMALL);
     dd_core_config_set_upload_frequency(nullptr, DD_UPLOAD_FREQUENCY_FREQUENT);
     dd_core_config_set_batch_processing_level(nullptr, DD_BATCH_PROCESSING_LEVEL_LOW);

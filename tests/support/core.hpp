@@ -8,6 +8,8 @@
 
 #include <limits>
 #include <memory>
+#include <optional>
+#include <vector>
 
 #include "datadog/core.h"
 #include "datadog/core.hpp"
@@ -70,6 +72,18 @@ struct CoreTestHarness {
         clock(in_clock),
         fs(in_fs),
         client(in_client) {}
+
+  static const std::optional<FirstPartyHosts>& GetFirstPartyHosts(
+      const CoreConfig& config
+  ) {
+    return config.first_party_hosts;
+  }
+
+  static const std::vector<FirstPartyHost>& GetFirstPartyHostEntries(
+      const FirstPartyHosts& hosts
+  ) {
+    return hosts._hosts;
+  }
 
   static CoreTestHarness Init(
       CoreConfig config,

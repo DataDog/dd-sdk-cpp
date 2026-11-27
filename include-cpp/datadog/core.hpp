@@ -8,11 +8,14 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "datadog/api.hpp"
 #include "datadog/attribute.hpp"
+#include "datadog/network_adapter.hpp"
+#include "datadog/network_instrumentation.hpp"
 
 struct CoreTestHarness;
 
@@ -174,6 +177,7 @@ struct CoreConfig {
   friend class impl::Core;
   friend struct impl::ImmutableContext;
   friend struct impl::CoreSubsystems;
+  friend struct ::CoreTestHarness;
 
  private:
   DiagnosticHandler diagnostic_handler{StderrDiagnosticHandler};
@@ -185,6 +189,7 @@ struct CoreConfig {
   std::string env;
   std::string application_version;
   std::string variant;
+  std::optional<FirstPartyHosts> first_party_hosts;
   BatchSize batch_size{BatchSize::Medium};
   UploadFrequency upload_frequency{UploadFrequency::Average};
   BatchProcessingLevel batch_processing_level{BatchProcessingLevel::Medium};
@@ -302,6 +307,14 @@ struct CoreConfig {
   DATADOG_API CoreConfig& SetVariant(std::string_view value);
 
   /**
+   * Sets the first party hosts used for network instrumentation.
+   *
+   * The config keeps its own copy of all the host entries and their strings. The caller
+   * may release `value` and its referenced data as soon as this call returns.
+   */
+  DATADOG_API CoreConfig& SetFirstPartyHosts(const FirstPartyHosts& value);
+
+  /**
    * Configures the SDK's batch size, which informs how quickly it will consider a batch
    * of event data ready for upload.
    *
@@ -404,6 +417,21 @@ class Core {
    */
   DATADOG_API static std::shared_ptr<Core> Create(
       const CoreConfig& config, TrackingConsent tracking_consent
+  );
+
+  /**
+   * Creates a network adapter using `policy`, a `sample_rate` percentage from 0 to
+   * 100. May be called before or after Start().
+   *
+   * Copies `custom_first_party_hosts`, if supplied, as an adapter-specific override.
+   * The returned handle owns the adapter and does not keep the Core alive.
+   *
+   * Returns a new adapter handle, or a no-op handle if this Core is a no-op instance.
+   */
+  DATADOG_API std::shared_ptr<NetworkAdapter> CreateNetworkAdapter(
+      TraceInjectionPolicy policy,
+      float sample_rate,
+      std::optional<FirstPartyHosts> custom_first_party_hosts = std::nullopt
   );
 
   /**
