@@ -238,7 +238,7 @@ struct Fixture final {
   FakeReader* reader = nullptr;
   std::optional<CoreContext> ctx{ContextWithSession(SomeSession())};
   EventWriter writer = writer_capture.Writer();
-  std::shared_ptr<CollectedTimeseriesSessionRegistry> collected_sessions =
+  std::shared_ptr<CollectedTimeseriesSessionRegistry> collected_sessions_registry =
       std::make_shared<CollectedTimeseriesSessionRegistry>();
   std::shared_ptr<Pipeline<int64_t>> pipeline;
 
@@ -256,7 +256,7 @@ struct Fixture final {
         std::move(fake_reader),
         std::make_unique<FakeFactory>(factory_state),
         Buffer<int64_t>(buffer_size),
-        collected_sessions,
+        collected_sessions_registry,
         [this](ContextThreadFunc func) {
           posts++;
           {

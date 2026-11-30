@@ -58,11 +58,11 @@ TEST_CASE("Pipeline", "[unit][rum][timeseries]") {
     Fixture f;
     f.reader->available = false;
     f.Execute(1);
-    CHECK_FALSE(f.collected_sessions->IsTimeseriesCollected(SomeSession()));
+    CHECK_FALSE(f.collected_sessions_registry->IsTimeseriesCollected(SomeSession()));
 
     f.reader->available = true;
     f.Execute(1);  // the buffer is not full yet: registered anyway
-    CHECK(f.collected_sessions->IsTimeseriesCollected(SomeSession()));
+    CHECK(f.collected_sessions_registry->IsTimeseriesCollected(SomeSession()));
     CHECK(f.writer_capture.events.empty());
   }
 

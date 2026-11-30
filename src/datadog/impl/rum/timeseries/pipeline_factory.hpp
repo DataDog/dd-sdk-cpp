@@ -11,6 +11,7 @@
 
 #include "datadog/impl/core/platform/clock.hpp"
 #include "datadog/impl/core/platform/cpu_info_provider.hpp"
+#include "datadog/impl/core/platform/memory_info_provider.hpp"
 #include "datadog/impl/rum/timeseries/collected_session_registry.hpp"
 #include "datadog/impl/rum/timeseries/configuration.hpp"
 #include "datadog/impl/rum/timeseries/pipeline.hpp"
@@ -25,13 +26,15 @@ class PipelineFactory final {
  public:
   /**
    * `clock` stamps the data points; it must outlive the factory and the pipelines it
-   * creates. `cpu_info_provider` is shared by the CPU pipelines; must be set.
+   * creates. `cpu_info_provider` and `memory_info_provider` are shared by the CPU and
+   * memory pipelines; both must be set.
    */
   PipelineFactory(
       TimeseriesConfig config,
       const platform::IClock& clock,
       std::shared_ptr<const platform::ICpuInfoProvider> cpu_info_provider,
-      std::shared_ptr<CollectedTimeseriesSessionRegistry> collected_sessions,
+      std::shared_ptr<const platform::IMemoryInfoProvider> memory_info_provider,
+      std::shared_ptr<CollectedTimeseriesSessionRegistry> collected_sessions_registry,
       RunOnContextThread run_on_context_thread,
       DiagnosticLogger logger
   );
@@ -52,11 +55,15 @@ class PipelineFactory final {
   std::shared_ptr<IPipeline> CreateCpuPipeline(
       const TimeseriesBoundSession& session
   ) const;
+  std::shared_ptr<IPipeline> CreateMemoryPipeline(
+      const TimeseriesBoundSession& session
+  ) const;
 
   TimeseriesConfig _config;
   const platform::IClock* _clock;
   std::shared_ptr<const platform::ICpuInfoProvider> _cpu_info_provider;
-  std::shared_ptr<CollectedTimeseriesSessionRegistry> _collected_sessions;
+  std::shared_ptr<const platform::IMemoryInfoProvider> _memory_info_provider;
+  std::shared_ptr<CollectedTimeseriesSessionRegistry> _collected_sessions_registry;
   RunOnContextThread _run_on_context_thread;
   DiagnosticLogger _logger;
 };
