@@ -36,7 +36,7 @@ async def main(t: TestContext):
     set-account-info acct-456 name:"Bits"
     add-account-extra-info attr:tier:gold
     start-view foo attr:section:main
-    sleep 10
+    flush-work
     crash bad-sdk-usage
     """)
     await p1.join()
@@ -78,7 +78,7 @@ async def main(t: TestContext):
     register-crash-reporting
     register-rum
     start-core
-    sleep 10
+    flush-work
     stop-core
     exit
     """)

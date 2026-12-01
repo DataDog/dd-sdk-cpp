@@ -39,7 +39,7 @@ async def main(t: TestContext):
     add-account-extra-info attr:tier:gold
     add-rum-attribute attr:foo:hello attr:bar:world
     start-view crash-view name:"Crash View" attr:bar:alpha attr:baz:bravo
-    sleep 10
+    flush-work
     crash raise
     """)
 

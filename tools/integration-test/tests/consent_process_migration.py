@@ -27,7 +27,7 @@ async def main(t: TestContext):
     create-logger
     start-core
     log "Hello from the original process"
-    sleep 10
+    flush-work
     stop-core
     exit
     """)
@@ -45,7 +45,7 @@ async def main(t: TestContext):
     create-core tracking-consent:granted
     register-logging
     start-core
-    sleep 10
+    flush-work
     stop-core
     exit
     """)

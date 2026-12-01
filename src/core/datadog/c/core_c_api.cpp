@@ -283,6 +283,12 @@ void dd_core_stop(dd_core_t* core) {
     core->impl->Stop();
   }
 }
+
+void dd_core_internal_flush_work(dd_core_t* core) {
+  if (core && core->impl) {
+    core->impl->FlushWork();
+  }
+}
 }
 
 // NOLINTEND(cppcoreguidelines-owning-memory)

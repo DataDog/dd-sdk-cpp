@@ -88,6 +88,9 @@ CommandResult Handle(State& state, const CommandInput& input) {
   if (input.Peek() == "stop-core") {
     return HandleStopCore(state, input.Shift());
   }
+  if (input.Peek() == "flush-work") {
+    return HandleFlushWork(state, input.Shift());
+  }
 
   // datadog::Logging
   if (input.Peek() == "register-logging") {
