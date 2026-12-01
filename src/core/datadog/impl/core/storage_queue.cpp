@@ -7,6 +7,8 @@
 #include "datadog/impl/core/storage_queue.hpp"
 
 #include <cstdint>
+#include <future>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -49,6 +51,10 @@ StorageMessage::~StorageMessage() {
     case StorageMessageType::EventGenerated:
       payload.event_generated.~StorageMessage_EventGenerated();
       break;
+
+    case StorageMessageType::FlushWork:
+      payload.flush_work.~StorageMessage_FlushWork();
+      break;
   }
 }
 
@@ -67,6 +73,11 @@ StorageMessage::StorageMessage(StorageMessage&& other) noexcept : type(other.typ
     case StorageMessageType::EventGenerated:
       new (&payload.event_generated)
           StorageMessage_EventGenerated(std::move(other.payload.event_generated));
+      break;
+
+    case StorageMessageType::FlushWork:
+      new (&payload.flush_work)
+          StorageMessage_FlushWork(std::move(other.payload.flush_work));
       break;
   }
 }
@@ -91,6 +102,11 @@ StorageMessage& StorageMessage::operator=(StorageMessage&& other) noexcept {
       case StorageMessageType::EventGenerated:
         new (&payload.event_generated)
             StorageMessage_EventGenerated(std::move(other.payload.event_generated));
+        break;
+
+      case StorageMessageType::FlushWork:
+        new (&payload.flush_work)
+            StorageMessage_FlushWork(std::move(other.payload.flush_work));
         break;
     }
   }
@@ -127,6 +143,12 @@ StorageMessage StorageMessage::EventGenerated(
   new (&m.payload.event_generated) StorageMessage_EventGenerated{
       feature_id, std::move(event), event_metadata, bypass_tracking_consent
   };
+  return m;
+}
+
+StorageMessage StorageMessage::FlushWork(std::shared_ptr<std::promise<void>> done) {
+  StorageMessage m{StorageMessageType::FlushWork};
+  new (&m.payload.flush_work) StorageMessage_FlushWork{std::move(done)};
   return m;
 }
 
