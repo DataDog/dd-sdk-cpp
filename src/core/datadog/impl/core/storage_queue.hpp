@@ -7,6 +7,8 @@
 #pragma once
 
 #include <cinttypes>
+#include <future>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -41,6 +43,7 @@ namespace datadog::impl {
 enum class StorageMessageType : uint8_t {
   TrackingConsentChanged,
   EventGenerated,
+  FlushWork,
 };
 
 /**
@@ -105,6 +108,15 @@ struct StorageMessage_EventGenerated {
 };
 
 /**
+ * A marker that `Core::FlushWork()` pushes to wait for the storage thread to finish
+ * every write queued before it. The storage thread fulfills `done` when it reaches the
+ * marker.
+ */
+struct StorageMessage_FlushWork {
+  std::shared_ptr<std::promise<void>> done;
+};
+
+/**
  * A message sent to the storage thread.
  */
 struct StorageMessage {
@@ -123,6 +135,7 @@ struct StorageMessage {
   union Payload {
     StorageMessage_TrackingConsentChanged tracking_consent_changed;
     StorageMessage_EventGenerated event_generated;
+    StorageMessage_FlushWork flush_work;
 
     /**
      * Messages are initialized using static functions that use placement new to
@@ -186,6 +199,12 @@ struct StorageMessage {
       Block event_metadata,
       bool bypass_tracking_consent
   );
+
+  /**
+   * Creates a new FlushWork message, which fulfills `done` once the storage thread
+   * reaches it.
+   */
+  static StorageMessage FlushWork(std::shared_ptr<std::promise<void>> done);
 };
 
 /**

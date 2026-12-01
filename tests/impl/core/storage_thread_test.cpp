@@ -7,6 +7,8 @@
 #include "datadog/impl/core/storage_thread.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <future>
 #include <memory>
 #include <vector>
 
@@ -167,5 +169,34 @@ TEST_CASE("StorageThreadMain", "[unit]") {
         fs.Cat(bravo_prefix + "v1/" + bravo_granted_files.front()) ==
         MockTLVFile().AppendEvent("bravo-0").ToString()
     );
+  }
+
+  SECTION("M fulfill FlushWork marker after prior writes W FlushWork is queued") {
+    // Given both features configured with Granted consent, so writes land on disk
+    auto features = init_features(TrackingConsent::Granted, TrackingConsent::Granted);
+    REQUIRE(features.size() == 2);
+
+    // And a queue holding an event followed by a FlushWork marker
+    auto done = std::make_shared<std::promise<void>>();
+    std::future<void> future = done->get_future();
+    StorageQueue queue;
+    REQUIRE(queue.Push(
+        StorageMessage::EventGenerated(CreateFeatureId("ALFA"), "alpha-0", {}, false)
+    ));
+    REQUIRE(queue.Push(StorageMessage::FlushWork(done)));
+
+    // When the storage thread drains the queue
+    queue.Stop();
+    StorageThreadMain(DiagnosticLogger{}, queue, features);
+
+    // Then the event has been written to 'alpha/v1', and the marker's promise has
+    // been fulfilled
+    auto alpha_granted_files = fs.Ls(alpha_prefix + "v1");
+    REQUIRE(alpha_granted_files.size() == 1);
+    REQUIRE(
+        fs.Cat(alpha_prefix + "v1/" + alpha_granted_files.front()) ==
+        MockTLVFile().AppendEvent("alpha-0").ToString()
+    );
+    REQUIRE(future.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
   }
 }

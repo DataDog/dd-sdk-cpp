@@ -188,3 +188,11 @@ CommandResult HandleStopCore(State& state, const CommandInput&) {
   state.started = false;
   return CommandResult::OK("Core::Stop()");
 }
+
+CommandResult HandleFlushWork(State& state, const CommandInput&) {
+  if (!state.core) {
+    return CommandResult::Error("Core does not exist!");
+  }
+  state.core->Internal_FlushWork();
+  return CommandResult::OK("Core::Internal_FlushWork()");
+}

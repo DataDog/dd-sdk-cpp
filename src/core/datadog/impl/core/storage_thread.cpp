@@ -115,6 +115,11 @@ void StorageThreadMain(
             diagnostic_logger, features, item->payload.event_generated
         );
         break;
+
+      case StorageMessageType::FlushWork:
+        // The queue is FIFO, so every write queued before this marker has finished
+        item->payload.flush_work.done->set_value();
+        break;
     }
   }
 
