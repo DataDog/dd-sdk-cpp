@@ -6,6 +6,9 @@
 
 #include "datadog/impl/core/tracing/network_adapter.hpp"
 
+#include <uriparser/Uri.h>
+
+#include <memory>
 #include <utility>
 
 namespace datadog::impl {
@@ -24,6 +27,28 @@ NetworkAdapter::NetworkAdapter(
       _logger(std::move(logger)) {
   (void)_policy;
   (void)_sample_rate;
+}
+
+std::optional<std::string> NetworkAdapter::ExtractHostname(std::string_view url) {
+  // Parse the URL.
+  UriUriA parsed_uri{};
+  if (uriParseSingleUriExA(&parsed_uri, url.data(), url.data() + url.size(), nullptr) !=
+      URI_SUCCESS) {
+    return std::nullopt;
+  }
+
+  // Make sure the contents of the UriUriA struct are deallocated when leaving this
+  // function scope. Note the struct itself is not deallocated by uriFreeUriMembersA.
+  const std::unique_ptr<UriUriA, decltype(&uriFreeUriMembersA)> uri(
+      &parsed_uri, uriFreeUriMembersA
+  );
+  if (uri->hostText.first == nullptr ||
+      uri->hostText.first == uri->hostText.afterLast) {
+    return std::nullopt;
+  }
+
+  // Return a copy of the hostname.
+  return std::string(uri->hostText.first, uri->hostText.afterLast);
 }
 
 }  // namespace datadog::impl

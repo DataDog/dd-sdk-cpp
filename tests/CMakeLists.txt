@@ -43,6 +43,7 @@ add_executable(tests
     impl/types/util/insecure_random_generator_test.cpp
     impl/types/upload_util_test.cpp
     impl/types/tracing/deterministic_sampler_test.cpp
+    impl/types/tracing/network_adapter_test.cpp
     support/allocation_tracker.cpp
     support/attribute_debug.cpp
 )

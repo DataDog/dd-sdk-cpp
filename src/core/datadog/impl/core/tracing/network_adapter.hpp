@@ -8,6 +8,8 @@
 
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 
 #include "datadog/network_instrumentation.hpp"
 
@@ -25,6 +27,13 @@ class NetworkAdapter {
       std::weak_ptr<NetworkAdapterState> state,
       DiagnosticLogger logger
   );
+
+  /**
+   * Extracts a hostname from the given absolute URL.
+   *
+   * The URL must strictly meet the RFC 3986 specification.
+   */
+  static std::optional<std::string> ExtractHostname(std::string_view url);
 
  private:
   const TraceInjectionPolicy _policy;
