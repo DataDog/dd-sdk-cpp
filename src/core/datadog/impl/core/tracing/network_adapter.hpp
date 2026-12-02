@@ -11,8 +11,8 @@
 
 #include "datadog/network_instrumentation.hpp"
 
+#include "datadog/impl/core/tracing/network_adapter_state.hpp"
 #include "datadog/impl/types/diagnostics.hpp"
-#include "datadog/impl/types/tracing/network_adapter_state.hpp"
 
 namespace datadog::impl {
 

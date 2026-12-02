@@ -20,11 +20,11 @@
 #include "datadog/impl/core/storage/filesystem_wrapper.hpp"
 #include "datadog/impl/core/storage/util.hpp"
 #include "datadog/impl/core/storage_thread.hpp"
+#include "datadog/impl/core/tracing/network_adapter.hpp"
+#include "datadog/impl/core/tracing/network_adapter_state.hpp"
 #include "datadog/impl/core/types.hpp"
 #include "datadog/impl/types/assert.hpp"
 #include "datadog/impl/types/attribute/merge.hpp"
-#include "datadog/impl/types/tracing/network_adapter.hpp"
-#include "datadog/impl/types/tracing/network_adapter_state.hpp"
 #include "datadog/impl/types/version.hpp"
 
 namespace datadog::impl {

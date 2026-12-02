@@ -2,16 +2,20 @@
 # and message bus, feature registration, storage, upload, and platform support.
 dd_add_module(core
     DEPENDS types
-    PUBLIC_HEADERS core
+    PUBLIC_HEADERS core network_adapter
     SOURCES
         datadog/c/core_c_api.cpp
+        datadog/c/network_adapter_c_api.cpp
         datadog/cpp/core_cpp_api.cpp
+        datadog/cpp/network_adapter_cpp_api.cpp
         datadog/impl/core/attribute/binary.cpp
         datadog/impl/core/tracing/b3_header_writer.cpp
         datadog/impl/core/tracing/baggage_header_writer.cpp
         datadog/impl/core/tracing/datadog_header_writer.cpp
         datadog/impl/core/tracing/first_party_hosts_matcher.cpp
         datadog/impl/core/tracing/http_header_writer.cpp
+        datadog/impl/core/tracing/network_adapter.cpp
+        datadog/impl/core/tracing/network_adapter_state.cpp
         datadog/impl/core/tracing/span_id_generator.cpp
         datadog/impl/core/tracing/trace_id_generator.cpp
         datadog/impl/core/tracing/w3c_header_writer.cpp
