@@ -21,24 +21,30 @@ REQUIRED_FILES: dict[tuple[str, str], list[str]] = {
     ("linux", "shared"): [
         "lib/libddsdkcpp.so",
         "lib/libddsdkcpp.so.debug",
+        "lib/liburiparser.a",
     ],
     ("linux", "static"): [
         "lib/libddsdkcpp.a",
+        "lib/liburiparser.a",
     ],
     ("macos", "shared"): [
         "lib/libddsdkcpp.dylib",
         "lib/libddsdkcpp.dylib.dSYM/Contents/Resources/DWARF/libddsdkcpp.dylib",
+        "lib/liburiparser.a",
     ],
     ("macos", "static"): [
         "lib/libddsdkcpp.a",
+        "lib/liburiparser.a",
     ],
     ("windows", "shared"): [
         "bin/ddsdkcpp.dll",
         "bin/ddsdkcpp.pdb",
         "lib/ddsdkcpp.lib",
+        "lib/uriparser.lib",
     ],
     ("windows", "static"): [
         "lib/ddsdkcpp.lib",
+        "lib/uriparser.lib",
     ],
 }
 
@@ -102,7 +108,7 @@ def expected_license_files(platform: str, cache: dict[str, str]) -> set[str]:
     CMakeLists.txt, cmake/crashpad.cmake, cmake/deps/libcurl.cmake, and
     cmake/deps/dd-win-prof.cmake.
     """
-    names = {"date"}
+    names = {"date", "uriparser"}
     if platform == "windows":
         names.add("unicode-cldr")
     # DD_CRASH_MODE has no effect when the Crash Reporting feature is left out

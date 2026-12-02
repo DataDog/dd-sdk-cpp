@@ -2,6 +2,8 @@
 # UUIDs, timestamps, JSON serialization, trace identifiers, sampling), with no
 # dependency on the SDK's core or on any feature. The Crashpad handler process also
 # compiles this module (see handlers/crashpad/datadog.patch in crash_reporting).
+include(${DD_SDK_ROOT_DIR}/cmake/deps/uriparser.cmake)
+
 dd_add_module(types
     PUBLIC_HEADERS api attribute network_instrumentation timestamp uuid version
     SOURCES
@@ -41,6 +43,7 @@ dd_add_module(types
 # include paths and definitions involved.
 target_include_directories(ddsdkcpp_types PUBLIC ${DD_SDK_PUBLIC_INCLUDE_DIRS})
 target_compile_definitions(ddsdkcpp_types PUBLIC ${DD_SDK_PUBLIC_DEFINITIONS})
+target_link_libraries(ddsdkcpp_types PRIVATE uriparser::uriparser)
 
 # Platform-specific support for UUID generation
 option(DD_UUID_USE_DEFAULT "Use default UUID implementation. If disabled, you must supply an implementation of platform/uuid.hpp in a file specified as DD_UUID_SRC" ON)
