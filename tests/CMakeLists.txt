@@ -43,7 +43,6 @@ add_executable(tests
     impl/types/util/insecure_random_generator_test.cpp
     impl/types/upload_util_test.cpp
     impl/types/tracing/deterministic_sampler_test.cpp
-    impl/types/tracing/network_adapter_test.cpp
     support/allocation_tracker.cpp
     support/attribute_debug.cpp
 )
@@ -74,6 +73,7 @@ if(TARGET ddsdkcpp_core)
         impl/core/tracing/datadog_header_writer_test.cpp
         impl/core/tracing/first_party_hosts_matcher_tests.cpp
         impl/core/tracing/http_header_writer_test.cpp
+        impl/core/tracing/network_adapter_test.cpp
         impl/core/tracing/span_id_generator_test.cpp
         impl/core/tracing/trace_id_generator_test.cpp
         impl/core/tracing/types_test.cpp

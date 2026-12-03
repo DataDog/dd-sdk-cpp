@@ -106,18 +106,14 @@ endif()
 # into itself (see handler/BUILD.gn in datadog.patch). To keep that build in sync with
 # ours, list the sources and include dirs of those modules in a GN scope file, which the
 # handler's BUILD.gn reads via read_file(..., "scope").
-get_target_property(uriparser_source_dir uriparser SOURCE_DIR)
-get_target_property(uriparser_binary_dir uriparser BINARY_DIR)
-get_target_property(CRASHPAD_SDK_DEFINES uriparser COMPILE_DEFINITIONS)
+set(CRASHPAD_SDK_DEFINES "")
 set(CRASHPAD_SDK_SOURCES "")
 set(CRASHPAD_SDK_INCLUDE_DIRS
     ${DD_SDK_ROOT_DIR}/include-cpp
     ${DD_SDK_ROOT_DIR}/include-c
     ${EXTERNAL_INCLUDE}
-    ${uriparser_source_dir}/include
-    ${uriparser_binary_dir}
 )
-foreach(module_target uriparser ddsdkcpp_types ddsdkcpp_crash_processing)
+foreach(module_target ddsdkcpp_types ddsdkcpp_crash_processing)
     get_target_property(module_dir ${module_target} SOURCE_DIR)
     get_target_property(module_sources ${module_target} SOURCES)
     foreach(source IN LISTS module_sources)

@@ -1,5 +1,7 @@
 # core: the SDK's runtime, shared by every feature: configuration, the context thread
 # and message bus, feature registration, storage, upload, and platform support.
+include(${DD_SDK_ROOT_DIR}/cmake/deps/uriparser.cmake)
+
 dd_add_module(core
     DEPENDS types
     PUBLIC_HEADERS core network_adapter
@@ -41,7 +43,7 @@ dd_add_module(core
 # in libpthread rather than libc, so link the platform's thread library explicitly: on
 # newer glibc, and on macOS and Windows, this adds nothing to the link.
 find_package(Threads REQUIRED)
-target_link_libraries(ddsdkcpp_core PRIVATE Threads::Threads)
+target_link_libraries(ddsdkcpp_core PRIVATE Threads::Threads uriparser::uriparser)
 
 # core/storage, with IFilesystem implementation determined per-platform
 target_sources(ddsdkcpp_core PRIVATE
