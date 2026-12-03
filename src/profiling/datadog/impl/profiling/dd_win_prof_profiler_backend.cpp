@@ -7,6 +7,7 @@
 // IProfilerBackend implementation backed by dd-win-prof. Only compiled into builds with
 // profiling support (see cmake/deps/dd-win-prof.cmake).
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -25,6 +26,20 @@ namespace {
 // Whether a DdWinProfBackend exists: dd-win-prof is process-global
 std::atomic<bool> s_backend_exists{false};
 
+// Largest millisecond Unix timestamp that converts to Timestamp (int64_t nanoseconds)
+// without signed integer overflow (~year 2262).
+constexpr int64_t MAX_VALID_UNIX_TIME_MS = 9223372036854LL;
+
+Timestamp clamp_unix_time_ms(int64_t unix_time_ms) noexcept {
+  const int64_t clamped = std::clamp(unix_time_ms, int64_t{0}, MAX_VALID_UNIX_TIME_MS);
+  return Timestamp{std::chrono::milliseconds(clamped)};
+}
+
+bool is_valid_time_range(int64_t start_ms, int64_t end_ms) noexcept {
+  return start_ms >= 0 && end_ms >= 0 && start_ms <= MAX_VALID_UNIX_TIME_MS &&
+         end_ms <= MAX_VALID_UNIX_TIME_MS && end_ms >= start_ms;
+}
+
 class DdWinProfBackend final : public IProfilerBackend {
  public:
   DdWinProfBackend(const DiagnosticLogger& logger, DdWinProfApi api)
@@ -38,6 +53,18 @@ class DdWinProfBackend final : public IProfilerBackend {
   bool SetProfileCallback(ProfileCallback callback) override {
     if (!callback) {
       return UnregisterCallback();
+    }
+
+    if (_callback_registered) {
+      // A callback is already registered with dd-win-prof. Re-register first while
+      // leaving _callback untouched: dd-win-prof rejects registration while running and
+      // preserves the previous callback on failure, so mutating _callback before
+      // setup_callback succeeds would race with DeliverProfile and clobber it.
+      if (!_api.setup_callback(DeliverProfile, this)) {
+        return false;
+      }
+      _callback = std::move(callback);
+      return true;
     }
 
     _callback = std::move(callback);
@@ -102,8 +129,12 @@ class DdWinProfBackend final : public IProfilerBackend {
 #if defined(__cpp_exceptions) || defined(_CPPUNWIND)
     try {
       DeliverProfileImpl(data);
-    } catch (const std::exception&) {
-      WarnNoexcept("Profiling data callback threw an exception");
+    } catch (const std::exception& ex) {
+      WarnNoexcept(
+          "Profiling data callback threw an exception",
+          {{ "error",
+             std::string_view(ex.what()) }}
+      );
     } catch (...) {
       WarnNoexcept("Profiling data callback threw an unknown exception");
     }
@@ -126,11 +157,11 @@ class DdWinProfBackend final : public IProfilerBackend {
       return;
     }
     ProfileView profile;
-    profile.start = Timestamp{std::chrono::milliseconds(data->start_unix_time_ms)};
-    profile.end = Timestamp{std::chrono::milliseconds(data->end_unix_time_ms)};
     profile.is_last = data->is_last != 0;
 
     if (data->result != 0) {
+      profile.start = clamp_unix_time_ms(data->start_unix_time_ms);
+      profile.end = clamp_unix_time_ms(data->end_unix_time_ms);
       // dd-win-prof returns static text that's valid until the DLL is unloaded, which
       // happens only at process exit
       const char* message = _api.error_message(data->result);
@@ -141,16 +172,32 @@ class DdWinProfBackend final : public IProfilerBackend {
           "Profiler failed to export a profile",
           {{"result", static_cast<uint64_t>(data->result)}, {"error", profile.error}}
       );
-    } else if (data->pprof_size != 0 && data->pprof_bytes == nullptr) {
-      // Invalid byte range; report the period as failed rather than read the bytes.
-      static constexpr const char* INVALID_PPROF_VIEW_ERROR =
-          "Profiler delivered an invalid pprof byte view";
-      profile.error = INVALID_PPROF_VIEW_ERROR;
-      WarnNoexcept(INVALID_PPROF_VIEW_ERROR);
-    } else if (data->pprof_size != 0) {
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-      const auto* pprof_bytes = reinterpret_cast<const char*>(data->pprof_bytes);
-      profile.pprof = Block(pprof_bytes, data->pprof_size);
+    } else if (!is_valid_time_range(data->start_unix_time_ms, data->end_unix_time_ms)) {
+      // Out-of-range or reversed timestamps would overflow Timestamp nanoseconds or
+      // fail ISO-8601 serialization; report the period as failed so the consumer drops
+      // accumulated RUM events for this window.
+      static constexpr const char* INVALID_TIME_RANGE_ERROR =
+          "Profiler delivered an invalid profile time range";
+      profile.error = INVALID_TIME_RANGE_ERROR;
+      WarnNoexcept(
+          INVALID_TIME_RANGE_ERROR,
+          {{"start_unix_time_ms", data->start_unix_time_ms},
+           {"end_unix_time_ms", data->end_unix_time_ms}}
+      );
+    } else {
+      profile.start = Timestamp{std::chrono::milliseconds(data->start_unix_time_ms)};
+      profile.end = Timestamp{std::chrono::milliseconds(data->end_unix_time_ms)};
+      if (data->pprof_size != 0 && data->pprof_bytes == nullptr) {
+        // Invalid byte range; report the period as failed rather than read the bytes.
+        static constexpr const char* INVALID_PPROF_VIEW_ERROR =
+            "Profiler delivered an invalid pprof byte view";
+        profile.error = INVALID_PPROF_VIEW_ERROR;
+        WarnNoexcept(INVALID_PPROF_VIEW_ERROR);
+      } else if (data->pprof_size != 0) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto* pprof_bytes = reinterpret_cast<const char*>(data->pprof_bytes);
+        profile.pprof = Block(pprof_bytes, data->pprof_size);
+      }
     }
 
     _callback(profile);
@@ -163,11 +210,14 @@ class DdWinProfBackend final : public IProfilerBackend {
     }
     const bool unregistered = _api.setup_callback(nullptr, nullptr);
     if (!unregistered) {
+      // dd-win-prof still holds (DeliverProfile, this); keep _callback_registered true
+      // and leave _callback intact so a later Stop() retries unregistering safely.
       WarnNoexcept("Failed to unregister the profiling callback");
+      return false;
     }
     _callback_registered = false;
     _callback = {};
-    return unregistered;
+    return true;
   }
 
   void WarnNoexcept(
