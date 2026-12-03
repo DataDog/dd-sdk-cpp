@@ -6,8 +6,6 @@
 
 #pragma once
 
-#include <optional>
-
 #include "datadog/uuid.hpp"
 
 #include "datadog/impl/types/tracing/deterministic_sampler.hpp"
@@ -41,7 +39,6 @@ class SamplingDecisionProvider {
   virtual void SetSessionSnapshot(
       const UUID& session_id, const DeterministicSampler& sampler
   ) = 0;
-  virtual std::optional<SessionSnapshot> GetSessionSnapshot() const = 0;
 };
 
 }  // namespace datadog::impl

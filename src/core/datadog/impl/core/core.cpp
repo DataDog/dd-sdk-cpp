@@ -22,6 +22,8 @@
 #include "datadog/impl/core/storage_thread.hpp"
 #include "datadog/impl/core/tracing/network_adapter.hpp"
 #include "datadog/impl/core/tracing/network_adapter_state.hpp"
+#include "datadog/impl/core/tracing/span_id_generator.hpp"
+#include "datadog/impl/core/tracing/trace_id_generator.hpp"
 #include "datadog/impl/core/types.hpp"
 #include "datadog/impl/types/assert.hpp"
 #include "datadog/impl/types/attribute/merge.hpp"
@@ -162,7 +164,7 @@ Core::Core(
       ),
       _network_adapter_state(
           std::make_shared<NetworkAdapterState>(
-              false, _tracking_consent, std::string{}, std::string{}
+              false, false, _tracking_consent, std::string{}, std::string{}
           )
       ),
       _subsystems(std::move(subsystems)) {
@@ -230,9 +232,12 @@ std::shared_ptr<NetworkAdapter> Core::CreateNetworkAdapter(
   return std::make_shared<NetworkAdapter>(
       policy,
       sample_rate,
+      _config.first_party_hosts,
       std::move(custom_first_party_hosts),
       _network_adapter_state,
-      _diagnostic_logger
+      _diagnostic_logger,
+      std::make_unique<DefaultTraceIDGenerator>(*_subsystems.clock),
+      std::make_unique<DefaultSpanIDGenerator>()
   );
 }
 
@@ -520,6 +525,10 @@ bool Core::RegisterFeature(const std::shared_ptr<Feature>& impl) {
       std::move(batch_writer),
       std::move(upload_state)
   );
+
+  if (id == CreateFeatureId("RUMM")) {
+    _network_adapter_state->SetRumEnabled(true);
+  }
 
   _diagnostic_logger.Debug(
       "Feature registered",

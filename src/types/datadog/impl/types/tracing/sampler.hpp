@@ -23,12 +23,14 @@ class ISampler {
   /** `true` if this sampler made a positive decision on sampling, `false` otherwise. */
   virtual bool Sample() const = 0;
 
+  virtual float GetSampleRate() const = 0;
+
   /**
    * The value to be used in the `rule_psr` key given this sampler configuration.
    *
    * @return A value between 0 and 1.
    */
-  virtual float GetRulePSR() const = 0;
+  virtual float GetRulePSR() const { return GetSampleRate() / 100.0f; }
 };
 
 }  // namespace datadog::impl

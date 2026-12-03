@@ -9,25 +9,34 @@
 #include <uriparser/Uri.h>
 
 #include <memory>
+#include <optional>
 #include <utility>
+
+#include "datadog/impl/core/tracing/first_party_hosts_matcher.hpp"
+#include "datadog/impl/core/tracing/http_header_writer.hpp"
+#include "datadog/impl/types/tracing/random_sampler.hpp"
+#include "datadog/impl/types/tracing/trace_context.hpp"
 
 namespace datadog::impl {
 
 NetworkAdapter::NetworkAdapter(
     TraceInjectionPolicy policy,
     float sample_rate,
+    std::optional<FirstPartyHosts> first_party_hosts,
     std::optional<FirstPartyHosts> custom_first_party_hosts,
     std::weak_ptr<NetworkAdapterState> state,
-    DiagnosticLogger logger
+    DiagnosticLogger logger,
+    std::unique_ptr<ITraceIDGenerator> trace_id_generator,
+    std::unique_ptr<ISpanIDGenerator> span_id_generator
 )
     : _policy(policy),
       _sample_rate(sample_rate),
+      _first_party_hosts(std::move(first_party_hosts)),
       _custom_first_party_hosts(std::move(custom_first_party_hosts)),
       _state(std::move(state)),
-      _logger(std::move(logger)) {
-  (void)_policy;
-  (void)_sample_rate;
-}
+      _logger(std::move(logger)),
+      _trace_id_generator(std::move(trace_id_generator)),
+      _span_id_generator(std::move(span_id_generator)) {}
 
 std::optional<std::string> NetworkAdapter::ExtractHostname(std::string_view url) {
   // Parse the URL.
@@ -49,6 +58,93 @@ std::optional<std::string> NetworkAdapter::ExtractHostname(std::string_view url)
 
   // Return a copy of the hostname.
   return std::string(uri->hostText.first, uri->hostText.afterLast);
+}
+
+std::unique_ptr<ISampler> NetworkAdapter::GetSampler(
+    const std::optional<SamplingDecisionProvider::SessionSnapshot>& session_snapshot
+) {
+  if (session_snapshot) {
+    return std::make_unique<DeterministicSampler>(
+        session_snapshot->sampler.CombineWith(_sample_rate)
+    );
+  }
+  return std::make_unique<RandomSampler>(_sample_rate);
+}
+
+std::optional<NetworkAdapter::NetworkInstrumentation>
+NetworkAdapter::InstrumentationForUrl(std::string_view url) {
+  if (auto hostname = NetworkAdapter::ExtractHostname(url)) {
+    return InstrumentationForHostname(*hostname);
+  }
+  return std::nullopt;
+}
+
+NetworkAdapter::NetworkInstrumentation NetworkAdapter::InstrumentationForHostname(
+    [[maybe_unused]] std::string_view hostname
+) {
+  const auto state = _state.lock();
+  if (!state) {
+    return {};
+  }
+
+  const auto state_snapshot = state->GetSnapshot();
+  if (state_snapshot.is_running == false ||
+      state_snapshot.tracking_consent != TrackingConsent::Granted) {
+    return {};
+  }
+
+  const auto& session_snapshot = state_snapshot.session_snapshot;
+  std::optional<UUID> session_id;
+  if (session_snapshot) {
+    session_id = session_snapshot->session_id;
+  }
+  std::unique_ptr<ISampler> sampler = GetSampler(session_snapshot);
+  bool sample = sampler->Sample();
+
+  if (_policy == TraceInjectionPolicy::Sampled && sample == false) {
+    return {};
+  }
+
+  TraceContext context(
+      _trace_id_generator->Generate(),
+      _span_id_generator->Generate(),
+      std::nullopt,
+      sampler->GetSampleRate(),
+      sampler->Sample() ? SamplingPriority::AutoKeep : SamplingPriority::AutoDrop,
+      SamplingMechanism::AgentRate,
+      session_id,
+      state_snapshot.user_id,
+      state_snapshot.account_id,
+      std::nullopt
+  );
+
+  std::optional<TracingHeaderTypes> tracing_headers;
+  if (_custom_first_party_hosts) {
+    tracing_headers =
+        FirstPartyHostsMatcher::MatchesHost(*_custom_first_party_hosts, hostname);
+  }
+  if ((!tracing_headers || *tracing_headers == TracingHeaderTypes::None) &&
+      _first_party_hosts) {
+    tracing_headers =
+        FirstPartyHostsMatcher::MatchesHost(*_first_party_hosts, hostname);
+  }
+  if (!tracing_headers || *tracing_headers == TracingHeaderTypes::None) {
+    return {};
+  }
+
+  auto headers = HttpHeaderWriter::CreateHeaders(
+      context,
+      _policy,
+      *tracing_headers,
+      state_snapshot.rum_enabled ? std::optional<std::string_view>{RUM_ORIGIN}
+                                 : std::nullopt,
+      _logger
+  );
+
+  return {
+      headers,
+      std::nullopt  // TODO Return info to pass to Start Resource command
+  };
 }
 
 }  // namespace datadog::impl

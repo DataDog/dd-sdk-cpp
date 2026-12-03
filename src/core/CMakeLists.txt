@@ -39,6 +39,8 @@ dd_add_module(core
         datadog/impl/core/upload_thread.cpp
 )
 
+target_link_libraries(ddsdkcpp_core PRIVATE uriparser::uriparser)
+
 # The SDK runs its work on background threads. Before glibc 2.34, pthread functions live
 # in libpthread rather than libc, so link the platform's thread library explicitly: on
 # newer glibc, and on macOS and Windows, this adds nothing to the link.

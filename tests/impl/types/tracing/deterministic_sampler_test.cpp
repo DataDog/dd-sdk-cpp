@@ -75,27 +75,23 @@ TEST_CASE("DeterministicSampler", "[unit][tracing]") {
     REQUIRE(DeterministicSampler{0, 99.9f}.Sample() == true);
   }
 
-  SECTION("M return a RulePSR value derived from sample rate") {
-    REQUIRE_THAT(
-        (DeterministicSampler{4ull, 100.0f}.GetRulePSR()), WithinRel(1.0f, 0.001F)
+  SECTION("M return the sampling rate and normalized RulePSR") {
+    const auto [sample_rate, expected] = GENERATE(
+        Catch::Generators::table<float, float>(
+            {{100.0f, 100.0f},
+             {50.0f, 50.0f},
+             {42.91f, 42.91f},
+             {0.0f, 0.0f},
+             {999999999.0f, 100.0f},
+             {-888888888.0f, 0.0f}}
+        )
     );
-    REQUIRE_THAT(
-        (DeterministicSampler{56ull, 50.0f}.GetRulePSR()), WithinRel(0.5f, 0.001F)
-    );
-    REQUIRE_THAT(
-        (DeterministicSampler{66ull, 42.91f}.GetRulePSR()), WithinRel(0.4291f, 0.001F)
-    );
-    REQUIRE_THAT(
-        (DeterministicSampler{115ull, 0.0f}.GetRulePSR()), WithinRel(0.0f, 0.001F)
-    );
-    REQUIRE_THAT(
-        (DeterministicSampler{156ull, 999999999.0f}.GetRulePSR()),
-        WithinRel(1.0f, 0.001F)
-    );
-    REQUIRE_THAT(
-        (DeterministicSampler{230ull, -888888888.0f}.GetRulePSR()),
-        WithinRel(0.0f, 0.001F)
-    );
+    CAPTURE(sample_rate);
+    const DeterministicSampler sampler{4ull, sample_rate};
+    const ISampler& sampler_interface = sampler;
+
+    REQUIRE_THAT(sampler_interface.GetSampleRate(), WithinAbs(expected, 0.0001f));
+    REQUIRE_THAT(sampler_interface.GetRulePSR(), WithinRel(expected / 100.0f, 0.001f));
   }
 
   // Assuming independent uniformly distributed seeds, the worst-case probability

@@ -13,11 +13,13 @@ namespace datadog::impl {
 
 NetworkAdapterState::NetworkAdapterState(
     bool is_running,
+    bool rum_enabled,
     TrackingConsent tracking_consent,
     std::string user_id,
     std::string account_id
 )
     : _is_running(is_running),
+      _rum_enabled(rum_enabled),
       _tracking_consent(tracking_consent),
       _user_id(std::move(user_id)),
       _account_id(std::move(account_id)) {}
@@ -25,6 +27,11 @@ NetworkAdapterState::NetworkAdapterState(
 void NetworkAdapterState::SetIsRunning(bool is_running) {
   std::lock_guard lock(_mutex);
   _is_running = is_running;
+}
+
+void NetworkAdapterState::SetRumEnabled(bool rum_enabled) {
+  std::lock_guard lock(_mutex);
+  _rum_enabled = rum_enabled;
 }
 
 void NetworkAdapterState::SetTrackingConsent(TrackingConsent tracking_consent) {
@@ -49,10 +56,16 @@ void NetworkAdapterState::SetSessionSnapshot(
   _session_snapshot = SessionSnapshot{session_id, sampler};
 }
 
-std::optional<SamplingDecisionProvider::SessionSnapshot>
-NetworkAdapterState::GetSessionSnapshot() const {
+NetworkAdapterState::Snapshot NetworkAdapterState::GetSnapshot() const {
   std::lock_guard lock(_mutex);
-  return _session_snapshot;
+  return {
+      _session_snapshot,
+      _is_running,
+      _rum_enabled,
+      _tracking_consent,
+      _user_id,
+      _account_id
+  };
 }
 
 }  // namespace datadog::impl

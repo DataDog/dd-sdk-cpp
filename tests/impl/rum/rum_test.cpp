@@ -45,12 +45,13 @@ TEST_CASE("Rum sampling decision provider follows session lifecycle", "[unit][ru
   DiagnosticLogger diagnostic_logger;
   std::vector<RumSessionState> session_states;
 
-  std::shared_ptr<SamplingDecisionProvider> sampling_decision_provider =
-      std::make_shared<NetworkAdapterState>(false, TrackingConsent::Granted, "", "");
-  auto rum = std::make_shared<impl::Rum>(config, clock, sampling_decision_provider);
+  auto adapter_state = std::make_shared<NetworkAdapterState>(
+      false, false, TrackingConsent::Granted, "", ""
+  );
+  auto rum = std::make_shared<impl::Rum>(config, clock, adapter_state);
 
   // Before Rum starting, the decision provider has no session snapshot.
-  REQUIRE(!sampling_decision_provider->GetSessionSnapshot());
+  REQUIRE(!adapter_state->GetSnapshot().session_snapshot);
 
   // Start Rum. Published messages of the type that matters to us
   // (RumSessionStateChangedMessage) will be stored in the session_states vector.
@@ -76,7 +77,7 @@ TEST_CASE("Rum sampling decision provider follows session lifecycle", "[unit][ru
 
   // … but since it's done synchronously, we already have the data in the decision
   // provider for the initial session.
-  const auto snapshot = sampling_decision_provider->GetSessionSnapshot();
+  const auto snapshot = adapter_state->GetSnapshot().session_snapshot;
   REQUIRE(snapshot);
   REQUIRE(snapshot->session_id != UUID::Zero);
   const DeterministicSampler expected_sampler(snapshot->session_id, SAMPLE_RATE);
@@ -123,7 +124,7 @@ TEST_CASE("Rum sampling decision provider follows session lifecycle", "[unit][ru
   REQUIRE(initial_session.is_active);
   REQUIRE(initial_session.is_initial_session);
 
-  const auto current_snapshot = sampling_decision_provider->GetSessionSnapshot();
+  const auto current_snapshot = adapter_state->GetSnapshot().session_snapshot;
   REQUIRE(current_snapshot);
   REQUIRE(current_snapshot->session_id == session_states.back().session_id);
   REQUIRE(current_snapshot->sampler.Sample() == session_states.back().is_sampled);

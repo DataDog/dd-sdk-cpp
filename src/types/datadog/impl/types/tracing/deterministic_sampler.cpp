@@ -67,7 +67,7 @@ DeterministicSampler::DeterministicSampler(
 
 bool DeterministicSampler::Sample() const { return _is_sampled; }
 
-float DeterministicSampler::GetRulePSR() const { return _sample_rate * 0.01f; }
+float DeterministicSampler::GetSampleRate() const { return _sample_rate; }
 
 DeterministicSampler DeterministicSampler::CombineWith(float child_rate) const {
   return DeterministicSampler(_seed, _sample_rate * child_rate * 0.01f);

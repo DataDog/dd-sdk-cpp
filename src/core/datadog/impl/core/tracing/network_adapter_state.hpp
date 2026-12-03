@@ -19,14 +19,25 @@ namespace datadog::impl {
 
 class NetworkAdapterState : public SamplingDecisionProvider {
  public:
+  struct Snapshot {
+    std::optional<SessionSnapshot> session_snapshot;
+    bool is_running;
+    bool rum_enabled;
+    TrackingConsent tracking_consent;
+    std::string user_id;
+    std::string account_id;
+  };
+
   explicit NetworkAdapterState(
       bool is_running,
+      bool rum_enabled,
       TrackingConsent tracking_consent,
       std::string user_id,
       std::string account_id
   );
 
   void SetIsRunning(bool is_running);
+  void SetRumEnabled(bool rum_enabled);
   void SetTrackingConsent(TrackingConsent tracking_consent);
   void SetUserId(std::string_view user_id);
   void SetAccountId(std::string_view account_id);
@@ -34,11 +45,12 @@ class NetworkAdapterState : public SamplingDecisionProvider {
   void SetSessionSnapshot(
       const UUID& session_id, const DeterministicSampler& sampler
   ) override;
-  std::optional<SessionSnapshot> GetSessionSnapshot() const override;
+  Snapshot GetSnapshot() const;
 
  private:
   mutable std::mutex _mutex;
   bool _is_running;
+  bool _rum_enabled;
   TrackingConsent _tracking_consent;
   std::string _user_id;
   std::string _account_id;
