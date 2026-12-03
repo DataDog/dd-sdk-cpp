@@ -159,6 +159,7 @@ Within a module's directory, `datadog/c/` and `datadog/cpp/` implement that modu
     - Multiple crash-handling mechanisms are planned; currently only `DD_CRASH_MODE=inprocess` is supported.
 - [`src/profiling/`][profiling] configures and starts the dd-win-prof Windows profiler when the SDK starts, and stops it when the SDK stops. dd-win-prof hands each profile it produces to the feature, which stores it, with metadata describing it, for the Core to upload. Only available when building for Windows x64 with `DD_ENABLE_PROFILING=ON`; in all other builds the feature is a no-op.
 - [`tests/`][tests]: Unit tests for code in `src/`, along with test-only support code.
+- [`benchmarks/`][benchmarks]: Microbenchmarks of SDK operations (see [Running benchmarks](#running-benchmarks)).
 - [`examples/`][examples] demonstrates usage of both C and C++ APIs.
 
 [include-c]: ./include-c/
@@ -192,6 +193,7 @@ Within a module's directory, `datadog/c/` and `datadog/cpp/` implement that modu
 [crash-reporting]: ./src/crash_reporting/
 [profiling]: ./src/profiling/
 [tests]: ./tests/
+[benchmarks]: ./benchmarks/
 [examples]: ./examples/
 
 ## CI
