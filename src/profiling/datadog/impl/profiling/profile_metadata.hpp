@@ -25,6 +25,14 @@
 
 namespace datadog::impl {
 
+// The names of the parts of the multipart request that uploads a profile, which are the
+// same in dd-sdk-ios: the name of the event part, and the filenames of all three. The
+// event lists the pprof and RUM events parts as its attachments, by these filenames.
+inline constexpr std::string_view UPLOAD_EVENT_PART_NAME = "event";
+inline constexpr std::string_view UPLOAD_EVENT_FILENAME = "event.json";
+inline constexpr std::string_view UPLOAD_PPROF_FILENAME = "profile.pprof";
+inline constexpr std::string_view UPLOAD_RUM_EVENTS_FILENAME = "rum-mobile-events.json";
+
 /**
  * The period of time covered by a profile.
  */

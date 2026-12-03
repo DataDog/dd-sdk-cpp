@@ -102,8 +102,8 @@ void BuildProfileEventJson(
   ProfileEvent event(range.start, range.end, tags_profiler, family, runtime, version);
 
   // The other parts of the multipart request sent to the profiling intake, besides
-  // event.json itself
-  event.attachments = {"profile.pprof", "rum-mobile-events.json"};
+  // event.json itself, named as the upload names them
+  event.attachments = {UPLOAD_PPROF_FILENAME, UPLOAD_RUM_EVENTS_FILENAME};
 
   // Correlate the profile with RUM. The event only views the names in `events`, which
   // outlives the encoding below.
