@@ -22,8 +22,9 @@ namespace datadog::impl {
  * One part of a `multipart/form-data` request body: a form field, which may be a file.
  *
  * `name` and `filename` are written inside double quotes, so neither may contain a
- * double quote, a carriage return, or a line feed, and `content_type` must not be
- * empty. If `filename` is empty, no filename is given for the part.
+ * double quote, a carriage return, or a line feed. `content_type` must not be empty or
+ * contain a carriage return or a line feed. If `filename` is empty, no filename is
+ * given for the part.
  *
  * `data` is not copied: the bytes it views must stay valid for as long as the
  * MultipartBodyWriter that is given this part is in use.
@@ -105,9 +106,10 @@ class MultipartBodyWriter {
  public:
   /**
    * Prepares to write a body made of the `num_parts` parts that `parts` points to, in
-   * order, separated by `boundary`, such as from a std::array. `parts` may be null if
-   * `num_parts` is 0. Neither `boundary` nor `parts` need stay valid after this
-   * returns, but see MultipartPart for how long each part's data must.
+   * order, separated by `boundary`, such as from a std::array. `boundary` must be 1 to
+   * 70 characters, as RFC 2046 requires, with no carriage return or line feed. `parts`
+   * may be null if `num_parts` is 0. Neither `boundary` nor `parts` need stay valid
+   * after this returns, but see MultipartPart for how long each part's data must.
    */
   MultipartBodyWriter(
       std::string_view boundary, const MultipartPart* parts, size_t num_parts

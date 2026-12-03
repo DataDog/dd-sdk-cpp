@@ -19,7 +19,7 @@ namespace datadog::impl {
 static constexpr std::string_view DISPOSITION_PREFIX =
     "Content-Disposition: form-data; name=\"";
 static constexpr std::string_view FILENAME_PREFIX = "\"; filename=\"";
-static constexpr std::string_view CONTENT_TYPE_PREFIX = "Content-Type: ";
+static constexpr std::string_view PART_CONTENT_TYPE_PREFIX = "Content-Type: ";
 
 MultipartBoundary MultipartBoundary::Random() {
   // Fill the buffer in order: the Content-Type prefix, the boundary prefix, then the
@@ -57,6 +57,10 @@ static std::string make_part_head(
       "multipart part name or filename is not safe to quote"
   );
   DATADOG_ASSERT(!part.content_type.empty(), "multipart part has no content type");
+  DATADOG_ASSERT(
+      part.content_type.find_first_of("\r\n") == std::string_view::npos,
+      "multipart part content type would break its header line"
+  );
 
   // Compute the exact size of the head so that we allocate it once. Each CRLF is 2
   // bytes, as is '--', and a double quote is 1.
@@ -78,7 +82,7 @@ static std::string make_part_head(
 
   // 'Content-Type: ' + content_type + CRLF
   const size_t content_type_line_len =
-      CONTENT_TYPE_PREFIX.size() + part.content_type.size() + 2;
+      PART_CONTENT_TYPE_PREFIX.size() + part.content_type.size() + 2;
 
   // All of the lines above, then the CRLF of the blank line that ends the headers
   const size_t head_len = leading_crlf_len + boundary_line_len + disposition_line_len +
@@ -99,7 +103,7 @@ static std::string make_part_head(
     head += part.filename;
   }
   head += "\"\r\n";
-  head += CONTENT_TYPE_PREFIX;
+  head += PART_CONTENT_TYPE_PREFIX;
   head += part.content_type;
   head += "\r\n\r\n";
   DATADOG_ASSERT(head.size() == head_len, "multipart part head size miscomputed");
@@ -134,6 +138,16 @@ MultipartBodyWriter::MultipartBodyWriter(
     std::string_view boundary, const MultipartPart* parts, size_t num_parts
 )
     : _tail(make_tail(boundary, num_parts > 0)) {
+  // RFC 2046 allows a boundary of 1 to 70 characters, and it must not break the lines
+  // that it is written on
+  DATADOG_ASSERT(
+      !boundary.empty() && boundary.size() <= 70,
+      "multipart boundary has invalid length"
+  );
+  DATADOG_ASSERT(
+      boundary.find_first_of("\r\n") == std::string_view::npos,
+      "multipart boundary would break its boundary lines"
+  );
   DATADOG_ASSERT(parts != nullptr || num_parts == 0, "multipart parts are null");
 
   _sections.reserve(num_parts);

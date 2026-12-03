@@ -11,9 +11,11 @@
 
 CommandResult HandleRegisterProfiling(State& state, const CommandInput&) {
   if (!state.core) {
+    // Nothing to register with; create-core must run first
     return CommandResult::Error("Core does not exist!");
   }
   if (state.profiling) {
+    // A second registration would replace the first; keep the one we have
     return CommandResult::Error("Profiling already registered!");
   }
 
@@ -21,6 +23,7 @@ CommandResult HandleRegisterProfiling(State& state, const CommandInput&) {
   // this returns an object whose calls do nothing, after a status message saying why
   state.profiling = datadog::Profiling::Register(state.core);
   if (!state.profiling) {
+    // Register() returned no object at all, which it should never do; report it
     return CommandResult::Error("Profiling::Register() failed!");
   }
   return CommandResult::OK("Profiling::Register()");

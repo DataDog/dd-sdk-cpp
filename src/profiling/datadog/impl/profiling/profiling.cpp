@@ -23,6 +23,7 @@
 #include "datadog/impl/core/http/body_writer_multipart.hpp"
 #include "datadog/impl/core/http/request_builder.hpp"
 #include "datadog/impl/profiling/profile_frame.hpp"
+#include "datadog/impl/profiling/profile_metadata.hpp"
 #include "datadog/impl/types/assert.hpp"
 
 namespace datadog::impl {
@@ -67,13 +68,6 @@ static constexpr size_t MAX_PROFILE_SIZE = static_cast<size_t>(10) * 1024 * 1024
 static constexpr size_t MAX_STORED_PROFILE_SIZE =
     MAX_PROFILE_SIZE + (static_cast<size_t>(5) * 1024 * 1024);
 
-// The names of the parts of an upload, which are the same in dd-sdk-ios: the name of
-// the event part, and the filenames of all three
-static constexpr std::string_view UPLOAD_EVENT_PART_NAME = "event";
-static constexpr std::string_view UPLOAD_EVENT_FILENAME = "event.json";
-static constexpr std::string_view UPLOAD_PPROF_FILENAME = "profile.pprof";
-static constexpr std::string_view UPLOAD_RUM_EVENTS_FILENAME = "rum-mobile-events.json";
-
 FeatureStorageConfig Profiling::GetStorageConfig() const {
   FeatureStorageConfig config;
   config.max_writes_per_file = 1;
@@ -91,8 +85,15 @@ std::optional<Report> Profiling::UploadThread_PrepareReport(
   Block event;
   while (true) {
     const BatchReader::Result next = reader.ReadNext();
-    if (next.status != BatchReader::Result::Status::Success) {
-      // Unreadable, or it ends without a profile; the batch can't be uploaded
+    if (next.status == BatchReader::Result::Status::Error) {
+      // Unreadable; the reader has logged why, and the batch can't be uploaded
+      return std::nullopt;
+    }
+    if (next.status == BatchReader::Result::Status::EndOfFile) {
+      // It ends without a profile; the batch can't be uploaded
+      reader.GetLogger().Warning(
+          "Dropping a stored profile: its batch file holds no profile event"
+      );
       return std::nullopt;
     }
     if (next.block.type == TLVBlockType::Event) {
@@ -105,7 +106,12 @@ std::optional<Report> Profiling::UploadThread_PrepareReport(
   // block until the next read: we make none, and the reader outlives the request
   const std::optional<ProfileFrameView> frame = DecodeProfileFrame(event);
   if (!frame) {
-    // Not a profile frame that we can read; the batch can't be uploaded
+    // Not a profile frame that we can read, such as one that is corrupt or from an
+    // incompatible version of the SDK; the batch can't be uploaded
+    reader.GetLogger().Warning(
+        "Dropping a stored profile: its event is not a profile frame that can be read",
+        {{"event_size", static_cast<int64_t>(event.size())}}
+    );
     return std::nullopt;
   }
 

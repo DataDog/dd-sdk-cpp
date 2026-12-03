@@ -1163,6 +1163,9 @@ TEST_CASE("Profiling upload", "[unit][profiling]") {
     // And the body is the same however the HTTP client asks for it
     REQUIRE(read_report_body(*report, 1) == expected);
     REQUIRE(read_report_body(*report, 7) == expected);
+
+    // And nothing is logged
+    REQUIRE(diagnostics.TotalSize() == 0);
   }
 
   SECTION("M still upload the RUM events part W the list of events is empty") {
@@ -1222,15 +1225,21 @@ TEST_CASE("Profiling upload", "[unit][profiling]") {
     REQUIRE_THAT(body, !Catch::Matchers::ContainsSubstring(R"({"id":"second"})"));
   }
 
-  SECTION("M report nothing W the batch has no profile") {
+  SECTION("M report nothing and warn W the batch has no profile") {
     // An empty batch file, and one that has only metadata
     REQUIRE_FALSE(prepare_report(MockTLVFile()).has_value());
     REQUIRE_FALSE(
         prepare_report(MockTLVFile().AppendMetadata("some metadata")).has_value()
     );
+
+    // Then each dropped batch is logged
+    const std::vector<std::string> expected(
+        2, "Dropping a stored profile: its batch file holds no profile event"
+    );
+    REQUIRE(diagnostics.warning == expected);
   }
 
-  SECTION("M report nothing W the stored event is not a profile frame") {
+  SECTION("M report nothing and warn W the stored event is not a profile frame") {
     // An event that is not a frame at all, and a frame that ends early
     REQUIRE_FALSE(
         prepare_report(MockTLVFile().AppendEvent("not a profile frame")).has_value()
@@ -1239,6 +1248,15 @@ TEST_CASE("Profiling upload", "[unit][profiling]") {
     std::string truncated = make_stored_frame(UPLOAD_RUM_EVENTS_JSON);
     truncated.resize(truncated.size() - 1);
     REQUIRE_FALSE(prepare_report(MockTLVFile().AppendEvent(truncated)).has_value());
+
+    // Then each dropped batch is logged, with the size of its event
+    const std::string message =
+        "Dropping a stored profile: its event is not a profile frame that can be read";
+    const std::vector<std::string> expected = {
+        message + R"( {"event_size":19})",
+        message + R"( {"event_size":)" + std::to_string(truncated.size()) + "}",
+    };
+    REQUIRE(diagnostics.warning == expected);
   }
 
   SECTION("M report nothing W the batch file is not readable") {
@@ -1248,5 +1266,12 @@ TEST_CASE("Profiling upload", "[unit][profiling]") {
     BatchReader reader{logger, std::move(infile.file), batch_reader_buffer};
 
     REQUIRE_FALSE(profiling->UploadThread_PrepareReport(reader, builder).has_value());
+
+    // Then the reader logs why it could not read the batch, and the feature adds
+    // nothing of its own
+    REQUIRE_FALSE(diagnostics.warning.empty());
+    for (const std::string& warning : diagnostics.warning) {
+      REQUIRE_THAT(warning, !Catch::Matchers::ContainsSubstring("Dropping"));
+    }
   }
 }

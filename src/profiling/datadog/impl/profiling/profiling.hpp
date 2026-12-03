@@ -93,7 +93,8 @@ class Profiling final : public Feature {
    *
    * Returns nothing, so that the Core treats the batch as unusable and deletes it, if
    * the file can't be read, has no event, or has an event that is not a stored profile.
-   * Called on the upload thread. It reads no state of this feature.
+   * Each of these is logged as a warning, through the reader's logger. Called on the
+   * upload thread. It reads no state of this feature.
    */
   std::optional<Report> UploadThread_PrepareReport(
       BatchReader& reader, HttpRequestBuilder& builder
