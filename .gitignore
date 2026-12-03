@@ -3,6 +3,8 @@ build/
 # configured alongside build/ so that switching DD_CRASH_MODE, sanitizers, or target
 # architecture doesn't require reconfiguring and rebuilding build/
 build-*/
+build-i386/
+build-bench/
 install/
 llvm-tools/
 Testing/
