@@ -16,7 +16,7 @@
 
 include(FetchContent)
 
-set(DD_WIN_PROF_GIT_TAG "3d62818e15c196e029feb50026f77fe86092fd87" CACHE STRING
+set(DD_WIN_PROF_GIT_TAG "11df81435ed5b5b6b1d97065c9cb770d8b077693" CACHE STRING
     "dd-win-prof revision (commit SHA) to build")
 
 # To work on dd-win-prof alongside the SDK, point this at a local checkout

@@ -7,6 +7,7 @@
 // IProfilerBackend implementation backed by dd-win-prof. Only compiled into builds with
 // profiling support (see cmake/deps/dd-win-prof.cmake).
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -25,6 +26,21 @@ namespace {
 // Whether a DdWinProfBackend exists: dd-win-prof is process-global
 std::atomic<bool> s_backend_exists{false};
 
+// Largest millisecond Unix timestamp representable in Timestamp (int64_t nanoseconds)
+// without signed integer overflow.
+constexpr int64_t MAX_VALID_UNIX_TIME_MS =
+    std::chrono::duration_cast<std::chrono::milliseconds>(Timestamp::duration::max())
+        .count();
+
+Timestamp clamp_unix_time_ms(int64_t unix_time_ms) noexcept {
+  const int64_t clamped = std::clamp(unix_time_ms, int64_t{0}, MAX_VALID_UNIX_TIME_MS);
+  return Timestamp{std::chrono::milliseconds(clamped)};
+}
+
+bool is_valid_time_range(int64_t start_ms, int64_t end_ms) noexcept {
+  return start_ms >= 0 && end_ms >= start_ms && end_ms <= MAX_VALID_UNIX_TIME_MS;
+}
+
 class DdWinProfBackend final : public IProfilerBackend {
  public:
   DdWinProfBackend(const DiagnosticLogger& logger, DdWinProfApi api)
@@ -40,13 +56,12 @@ class DdWinProfBackend final : public IProfilerBackend {
       return UnregisterCallback();
     }
 
-    _callback = std::move(callback);
+    // Register with dd-win-prof before updating _callback: dd-win-prof rejects
+    // registration while running and preserves the previous callback on failure.
     if (!_api.setup_callback(DeliverProfile, this)) {
-      // Registration failed, and dd-win-prof keeps its previous (empty) registration;
-      // drop the callback that will never be called
-      _callback = {};
       return false;
     }
+    _callback = std::move(callback);
     _callback_registered = true;
     return true;
   }
@@ -102,8 +117,12 @@ class DdWinProfBackend final : public IProfilerBackend {
 #if defined(__cpp_exceptions) || defined(_CPPUNWIND)
     try {
       DeliverProfileImpl(data);
-    } catch (const std::exception&) {
-      WarnNoexcept("Profiling data callback threw an exception");
+    } catch (const std::exception& ex) {
+      WarnNoexcept(
+          "Profiling data callback threw an exception",
+          {{ "error",
+             std::string_view(ex.what()) }}
+      );
     } catch (...) {
       WarnNoexcept("Profiling data callback threw an unknown exception");
     }
@@ -126,8 +145,8 @@ class DdWinProfBackend final : public IProfilerBackend {
       return;
     }
     ProfileView profile;
-    profile.start = Timestamp{std::chrono::milliseconds(data->start_unix_time_ms)};
-    profile.end = Timestamp{std::chrono::milliseconds(data->end_unix_time_ms)};
+    profile.start = clamp_unix_time_ms(data->start_unix_time_ms);
+    profile.end = clamp_unix_time_ms(data->end_unix_time_ms);
     profile.is_last = data->is_last != 0;
 
     if (data->result != 0) {
@@ -140,6 +159,15 @@ class DdWinProfBackend final : public IProfilerBackend {
       WarnNoexcept(
           "Profiler failed to export a profile",
           {{"result", static_cast<uint64_t>(data->result)}, {"error", profile.error}}
+      );
+    } else if (!is_valid_time_range(data->start_unix_time_ms, data->end_unix_time_ms)) {
+      static constexpr const char* INVALID_TIME_RANGE_ERROR =
+          "Profiler delivered an invalid profile time range";
+      profile.error = INVALID_TIME_RANGE_ERROR;
+      WarnNoexcept(
+          INVALID_TIME_RANGE_ERROR,
+          {{"start_unix_time_ms", data->start_unix_time_ms},
+           {"end_unix_time_ms", data->end_unix_time_ms}}
       );
     } else if (data->pprof_size != 0 && data->pprof_bytes == nullptr) {
       // Invalid byte range; report the period as failed rather than read the bytes.
@@ -163,11 +191,14 @@ class DdWinProfBackend final : public IProfilerBackend {
     }
     const bool unregistered = _api.setup_callback(nullptr, nullptr);
     if (!unregistered) {
+      // dd-win-prof still holds (DeliverProfile, this); keep _callback_registered true
+      // and leave _callback intact so a later Stop() retries unregistering safely.
       WarnNoexcept("Failed to unregister the profiling callback");
+      return false;
     }
     _callback_registered = false;
     _callback = {};
-    return unregistered;
+    return true;
   }
 
   void WarnNoexcept(
