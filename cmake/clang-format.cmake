@@ -19,7 +19,7 @@ endif()
 
 if(DD_ENABLE_CLANG_FORMAT AND CLANG_FORMAT_BINARY)
     # Collect all SDK source files that should be formatted
-    set(FORMAT_DIRECTORIES examples include-c include-cpp src tests)
+    set(FORMAT_DIRECTORIES benchmarks examples include-c include-cpp src tests)
     set(FORMAT_EXTENSIONS h c hpp cpp)
     set(FORMAT_SOURCE_FILES "")
     foreach(DIR IN LISTS FORMAT_DIRECTORIES)

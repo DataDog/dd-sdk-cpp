@@ -1,5 +1,6 @@
 Component,Origin,License,Copyright
 Catch2,"https://github.com/catchorg/Catch2/",BSL-1.0,Copyright Catch2 Authors
+Google Benchmark,"https://github.com/google/benchmark",Apache-2.0,Copyright 2015 Google Inc.
 curl,"https://github.com/curl/curl/",curl,Copyright (c) 1996 - 2025 Daniel Stenberg
 date,"https://github.com/HowardHinnant/date/",MIT,"Copyright (c) 2015, 2016, 2017 Howard Hinnant et al."
 Crashpad,"https://chromium.googlesource.com/crashpad/crashpad",Apache-2.0,Copyright The Crashpad Authors
