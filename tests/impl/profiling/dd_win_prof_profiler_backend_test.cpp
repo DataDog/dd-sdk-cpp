@@ -345,8 +345,9 @@ TEST_CASE("DdWinProfBackend unregisters failure paths", "[unit][profiling]") {
     auto backend = make_backend();
     int first_deliveries = 0;
     int second_deliveries = 0;
-    REQUIRE(backend->SetProfileCallback([&](const ProfileView&) { first_deliveries++; })
-    );
+    REQUIRE(backend->SetProfileCallback([&](const ProfileView&) {
+      first_deliveries++;
+    }));
     register_result = false;
 
     REQUIRE_FALSE(backend->SetProfileCallback([&](const ProfileView&) {
