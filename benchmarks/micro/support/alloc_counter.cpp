@@ -16,6 +16,12 @@
 #include <malloc.h>
 #endif
 
+// Whether allocations are being counted. Google Benchmark measures memory in a run of
+// its own, so counting is enabled only between Start() and Stop(): outside that run,
+// such as in timed and Callgrind runs, each allocation pays only for an uncontended
+// load of this flag, not for updates of totals shared with every other thread.
+static std::atomic<bool> s_counting{false};
+
 // Totals across every thread. Relaxed ordering is enough, as long as each benchmark
 // waits for the SDK threads to finish their work before its loop ends, e.g. by calling
 // Core::Stop(), which joins them.
@@ -23,6 +29,9 @@ static std::atomic<uint64_t> s_alloc_count{0};
 static std::atomic<uint64_t> s_alloc_bytes{0};
 
 static void record_allocation(size_t size) noexcept {
+  if (!s_counting.load(std::memory_order_relaxed)) {
+    return;
+  }
   s_alloc_count.fetch_add(1, std::memory_order_relaxed);
   s_alloc_bytes.fetch_add(size, std::memory_order_relaxed);
 }
@@ -79,17 +88,17 @@ static void counted_aligned_free(void* ptr) noexcept {
 namespace datadog::bench {
 
 void AllocCountingMemoryManager::Start() {
-  _start_count = s_alloc_count.load(std::memory_order_relaxed);
-  _start_bytes = s_alloc_bytes.load(std::memory_order_relaxed);
+  s_alloc_count.store(0, std::memory_order_relaxed);
+  s_alloc_bytes.store(0, std::memory_order_relaxed);
+  s_counting.store(true, std::memory_order_relaxed);
 }
 
 void AllocCountingMemoryManager::Stop(Result& result) {
-  result.num_allocs = static_cast<int64_t>(
-      s_alloc_count.load(std::memory_order_relaxed) - _start_count
-  );
-  result.total_allocated_bytes = static_cast<int64_t>(
-      s_alloc_bytes.load(std::memory_order_relaxed) - _start_bytes
-  );
+  s_counting.store(false, std::memory_order_relaxed);
+  result.num_allocs =
+      static_cast<int64_t>(s_alloc_count.load(std::memory_order_relaxed));
+  result.total_allocated_bytes =
+      static_cast<int64_t>(s_alloc_bytes.load(std::memory_order_relaxed));
 }
 
 }  // namespace datadog::bench
