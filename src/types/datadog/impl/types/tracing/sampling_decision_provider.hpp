@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <mutex>
 #include <optional>
 
 #include "datadog/uuid.hpp"
@@ -33,18 +32,16 @@ class SamplingDecisionProvider {
   };
 
   SamplingDecisionProvider() = default;
-  ~SamplingDecisionProvider() = default;
+  virtual ~SamplingDecisionProvider() = default;
   SamplingDecisionProvider(const SamplingDecisionProvider&) = delete;
   SamplingDecisionProvider& operator=(const SamplingDecisionProvider&) = delete;
   SamplingDecisionProvider(SamplingDecisionProvider&&) = delete;
   SamplingDecisionProvider& operator=(SamplingDecisionProvider&&) = delete;
 
-  void SetSessionSnapshot(const UUID& session_id, const DeterministicSampler& sampler);
-  std::optional<SessionSnapshot> GetSessionSnapshot() const;
-
- private:
-  mutable std::mutex _session_snapshot_mutex;
-  std::optional<SessionSnapshot> _session_snapshot;
+  virtual void SetSessionSnapshot(
+      const UUID& session_id, const DeterministicSampler& sampler
+  ) = 0;
+  virtual std::optional<SessionSnapshot> GetSessionSnapshot() const = 0;
 };
 
 }  // namespace datadog::impl

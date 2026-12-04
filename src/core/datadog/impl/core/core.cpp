@@ -160,14 +160,9 @@ Core::Core(
               CoreContext(_immutable_context, _tracking_consent)
           )
       ),
-      _sampling_decision_provider(std::make_shared<SamplingDecisionProvider>()),
       _network_adapter_state(
           std::make_shared<NetworkAdapterState>(
-              _sampling_decision_provider,
-              false,
-              _tracking_consent,
-              std::string{},
-              std::string{}
+              false, _tracking_consent, std::string{}, std::string{}
           )
       ),
       _subsystems(std::move(subsystems)) {
@@ -929,7 +924,7 @@ const ImmutableContext& Core::GetImmutableContext() const { return _immutable_co
 const DiagnosticLogger& Core::GetDiagnosticLogger() const { return _diagnostic_logger; }
 
 std::weak_ptr<SamplingDecisionProvider> Core::GetSamplingDecisionProvider() const {
-  return _sampling_decision_provider;
+  return _network_adapter_state;
 }
 
 }  // namespace datadog::impl

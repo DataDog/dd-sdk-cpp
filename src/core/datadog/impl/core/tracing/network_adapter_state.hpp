@@ -6,8 +6,8 @@
 
 #pragma once
 
-#include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -17,10 +17,9 @@
 
 namespace datadog::impl {
 
-class NetworkAdapterState {
+class NetworkAdapterState : public SamplingDecisionProvider {
  public:
   explicit NetworkAdapterState(
-      std::shared_ptr<SamplingDecisionProvider> sampling_decision_provider,
       bool is_running,
       TrackingConsent tracking_consent,
       std::string user_id,
@@ -32,14 +31,18 @@ class NetworkAdapterState {
   void SetUserId(std::string_view user_id);
   void SetAccountId(std::string_view account_id);
 
-  const std::shared_ptr<SamplingDecisionProvider> sampling_decision_provider;
+  void SetSessionSnapshot(
+      const UUID& session_id, const DeterministicSampler& sampler
+  ) override;
+  std::optional<SessionSnapshot> GetSessionSnapshot() const override;
 
  private:
-  std::mutex _mutex;
+  mutable std::mutex _mutex;
   bool _is_running;
   TrackingConsent _tracking_consent;
   std::string _user_id;
   std::string _account_id;
+  std::optional<SessionSnapshot> _session_snapshot;
 };
 
 }  // namespace datadog::impl

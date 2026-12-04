@@ -473,7 +473,6 @@ class Core {
   ImmutableContext _immutable_context;
   DiagnosticLogger _diagnostic_logger;
   std::unique_ptr<CoreContextProvider> _context_provider;
-  std::shared_ptr<SamplingDecisionProvider> _sampling_decision_provider;
   std::shared_ptr<NetworkAdapterState> _network_adapter_state;
   CoreSubsystems _subsystems;
 

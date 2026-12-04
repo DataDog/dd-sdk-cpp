@@ -18,6 +18,7 @@
 
 #include "datadog/impl/core/context_thread.hpp"
 #include "datadog/impl/core/platform/system_info.hpp"
+#include "datadog/impl/core/tracing/network_adapter_state.hpp"
 #include "datadog/impl/rum/rum.hpp"
 
 #include "mock/clock.hpp"
@@ -44,7 +45,8 @@ TEST_CASE("Rum sampling decision provider follows session lifecycle", "[unit][ru
   DiagnosticLogger diagnostic_logger;
   std::vector<RumSessionState> session_states;
 
-  auto sampling_decision_provider = std::make_shared<SamplingDecisionProvider>();
+  std::shared_ptr<SamplingDecisionProvider> sampling_decision_provider =
+      std::make_shared<NetworkAdapterState>(false, TrackingConsent::Granted, "", "");
   auto rum = std::make_shared<impl::Rum>(config, clock, sampling_decision_provider);
 
   // Before Rum starting, the decision provider has no session snapshot.

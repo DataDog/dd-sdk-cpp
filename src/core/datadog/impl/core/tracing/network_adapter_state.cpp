@@ -12,14 +12,12 @@
 namespace datadog::impl {
 
 NetworkAdapterState::NetworkAdapterState(
-    std::shared_ptr<SamplingDecisionProvider> sampling_decision_provider,
     bool is_running,
     TrackingConsent tracking_consent,
     std::string user_id,
     std::string account_id
 )
-    : sampling_decision_provider(std::move(sampling_decision_provider)),
-      _is_running(is_running),
+    : _is_running(is_running),
       _tracking_consent(tracking_consent),
       _user_id(std::move(user_id)),
       _account_id(std::move(account_id)) {}
@@ -42,6 +40,19 @@ void NetworkAdapterState::SetUserId(std::string_view user_id) {
 void NetworkAdapterState::SetAccountId(std::string_view account_id) {
   std::lock_guard lock(_mutex);
   _account_id = account_id;
+}
+
+void NetworkAdapterState::SetSessionSnapshot(
+    const UUID& session_id, const DeterministicSampler& sampler
+) {
+  std::lock_guard lock(_mutex);
+  _session_snapshot = SessionSnapshot{session_id, sampler};
+}
+
+std::optional<SamplingDecisionProvider::SessionSnapshot>
+NetworkAdapterState::GetSessionSnapshot() const {
+  std::lock_guard lock(_mutex);
+  return _session_snapshot;
 }
 
 }  // namespace datadog::impl
