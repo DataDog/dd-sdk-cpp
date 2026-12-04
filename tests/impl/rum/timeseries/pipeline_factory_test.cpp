@@ -57,11 +57,13 @@ PipelineFactory MakeFactory(
     RunOnContextThread run_on_context_thread = [](ContextThreadFunc) { return true; }
 ) {
   static MockClock clock;
+  static const SaturatedCpu cpu;
+  static const FixedMemory memory;
   return PipelineFactory(
       std::move(config),
       clock,
-      std::make_shared<SaturatedCpu>(),
-      std::make_shared<FixedMemory>(),
+      cpu,
+      memory,
       std::make_shared<CollectedTimeseriesSessionRegistry>(),
       std::move(run_on_context_thread),
       diagnostics.CreateTestLogger()

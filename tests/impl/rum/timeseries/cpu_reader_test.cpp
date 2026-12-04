@@ -60,10 +60,11 @@ class FakeCpuInfoProvider final : public platform::ICpuInfoProvider {
 struct ReaderFixture final {
   MockClock clock;
   std::shared_ptr<FakeCpu> cpu = std::make_shared<FakeCpu>();
+  FakeCpuInfoProvider provider{cpu};
   CpuReader reader{
       clock,
       INTERVAL,
-      std::make_shared<FakeCpuInfoProvider>(cpu),
+      provider,
       [cpu = cpu] { return cpu->now; },
   };
 
@@ -248,9 +249,8 @@ TEST_CASE("CpuReader", "[unit][rum][timeseries]") {
 TEST_CASE("CpuReader with the platform provider", "[unit][rum][timeseries]") {
   SECTION("M return a value in range W the process is sampled twice") {
     MockClock clock;
-    CpuReader reader(
-        clock, std::chrono::seconds(10), std::make_shared<platform::CpuInfoProvider>()
-    );
+    const platform::CpuInfoProvider provider;
+    CpuReader reader(clock, std::chrono::seconds(10), provider);
     REQUIRE_FALSE(reader.Read().has_value());
 
     // The steady clock may not have moved yet after a single sample
