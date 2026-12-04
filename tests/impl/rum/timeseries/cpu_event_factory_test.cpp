@@ -131,6 +131,28 @@ TEST_CASE("CpuEventFactory", "[unit][rum][timeseries]") {
     CHECK(got["date"] == 0);  // 2000 ns, in ms
   }
 
+  SECTION("M bound the batch by its extrema W the wall clock goes backward") {
+    const std::vector<DataPoint<double>> backward{
+        {At(5'000'000'000), 10.0},
+        {At(4'000'000'000), 20.0},
+        {At(4'500'000'000), 30.0},
+    };
+    const nlohmann::json got = EncodeToJson(factory, MOCK_CONTEXT, session, backward);
+    const nlohmann::json& timeseries = got["timeseries"];
+    // The points keep their order, paired with their values
+    CHECK(
+        timeseries["data"]["timestamps"] ==
+        nlohmann::json::array({5'000'000'000, 4'000'000'000, 4'500'000'000})
+    );
+    CHECK(
+        timeseries["data"]["values"]["cpu_usage"] ==
+        nlohmann::json::array({10.0, 20.0, 30.0})
+    );
+    CHECK(timeseries["start"] == 4'000'000'000);
+    CHECK(timeseries["end"] == 5'000'000'000);
+    CHECK(got["date"] == 4000);  // the start, in ms
+  }
+
   SECTION("M encode nothing W no value is finite") {
     const std::vector<DataPoint<double>> invalid{
         {At(1000), std::numeric_limits<double>::quiet_NaN()},

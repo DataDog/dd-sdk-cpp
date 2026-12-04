@@ -157,6 +157,28 @@ TEST_CASE("MemoryEventFactory", "[unit][rum][timeseries]") {
     CHECK_FALSE(values.contains("memory_non_resident"));
   }
 
+  SECTION("M bound the batch by its extrema W the wall clock goes backward") {
+    const std::vector<DataPoint<platform::MemoryUsage>> backward{
+        Point(5'000'000'000, 1024, 0),
+        Point(4'000'000'000, 2048, 0),
+        Point(4'500'000'000, 4096, 0),
+    };
+    const nlohmann::json got = EncodeToJson(factory, MOCK_CONTEXT, session, backward);
+    const nlohmann::json& timeseries = got["timeseries"];
+    // The points keep their order, paired with their values
+    CHECK(
+        timeseries["data"]["timestamps"] ==
+        nlohmann::json::array({5'000'000'000, 4'000'000'000, 4'500'000'000})
+    );
+    CHECK(
+        timeseries["data"]["values"]["memory_footprint"] ==
+        nlohmann::json::array({1.0, 2.0, 4.0})
+    );
+    CHECK(timeseries["start"] == 4'000'000'000);
+    CHECK(timeseries["end"] == 5'000'000'000);
+    CHECK(got["date"] == 4000);  // the start, in ms
+  }
+
   SECTION("M encode nothing W the batch is empty") {
     CHECK_FALSE(factory.Encode(MOCK_CONTEXT, session, {}).has_value());
   }
