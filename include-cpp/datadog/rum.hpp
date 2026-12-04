@@ -9,6 +9,8 @@
 #include <cinttypes>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -56,6 +58,51 @@ struct RumContextMessage {
 using RumContextReceiver = std::function<void(const RumContextMessage&)>;
 
 /**
+ * Kinds of process metrics that can be collected as RUM timeseries.
+ *
+ * This API is in preview and may change in future releases.
+ */
+enum class TimeseriesType : uint8_t {
+  /** Process CPU usage, as a percentage of the total capacity of all logical CPUs. */
+  Cpu,
+  /** Process memory usage. */
+  Memory,
+};
+
+/**
+ * Configures the collection of RUM timeseries: process metrics sampled periodically
+ * while a sampled RUM session is active and the application is in the foreground.
+ * Pass it to RumConfig::SetTimeseriesConfiguration() to enable collection, which is
+ * disabled by default.
+ *
+ * This API is in preview and may change in future releases.
+ */
+struct TimeseriesConfiguration {
+  friend struct impl::RumScopeDependencies;
+  friend class impl::Rum;
+
+ private:
+  bool initial_is_foreground;
+  std::set<TimeseriesType> types{TimeseriesType::Cpu, TimeseriesType::Memory};
+
+ public:
+  /**
+   * Collects every timeseries type.
+   *
+   * @param in_initial_is_foreground Whether the application is in the foreground when
+   *  RUM is registered. Report every later change with Rum::OnEnterForeground() and
+   *  Rum::OnEnterBackground(): timeseries are only collected in the foreground.
+   */
+  DATADOG_API explicit TimeseriesConfiguration(bool in_initial_is_foreground);
+
+  /**
+   * Sets which timeseries to collect. Default is every type; an empty set disables
+   * timeseries collection.
+   */
+  DATADOG_API TimeseriesConfiguration& SetTypes(std::set<TimeseriesType> value);
+};
+
+/**
  * Configures the details of the RUM feature upon initialization.
  */
 struct RumConfig {
@@ -68,6 +115,7 @@ struct RumConfig {
   float session_sample_rate{100.0f};
   bool track_anonymous_user{true};
   std::shared_ptr<const RumContextReceiver> context_receiver;
+  std::optional<TimeseriesConfiguration> timeseries_configuration;
 
  public:
   /**
@@ -119,6 +167,16 @@ struct RumConfig {
    * after Core::Stop() returns.
    */
   DATADOG_API RumConfig& SetContextReceiver(RumContextReceiver receiver);
+
+  /**
+   * Enables the collection of RUM timeseries (e.g. process CPU and memory usage) with
+   * the given configuration. Timeseries are disabled by default.
+   *
+   * This API is in preview and may change in future releases.
+   */
+  DATADOG_API RumConfig& SetTimeseriesConfiguration(
+      const TimeseriesConfiguration& configuration
+  );
 };
 
 enum class RumActionType : uint8_t { Tap, Click, Scroll, Swipe, Custom };
@@ -504,6 +562,25 @@ class Rum {
    * dropped.
    */
   DATADOG_API void ReportAppFullyDisplayed();
+
+  /**
+   * Reports that the application is now in the foreground. RUM timeseries (see
+   * RumConfig::SetTimeseriesConfiguration()) are only collected in the foreground; the
+   * state before the first report is TimeseriesConfiguration's initial value.
+   * Thread-safe; may be called while the SDK is stopped, and the state is kept across
+   * restarts.
+   *
+   * This API is in preview and may change in future releases.
+   */
+  DATADOG_API void OnEnterForeground();
+
+  /**
+   * Reports that the application is now in the background: timeseries collection stops,
+   * and the data collected so far is written. See OnEnterForeground().
+   *
+   * This API is in preview and may change in future releases.
+   */
+  DATADOG_API void OnEnterBackground();
 
   /**
    * Records the start of a operation (e.g. login, checkout, upload).

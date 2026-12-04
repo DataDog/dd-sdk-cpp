@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -15,9 +17,13 @@
 
 #include "datadog/rum.h"
 
+#include "datadog/impl/rum/types.hpp"
+
+#include "mock/clock.hpp"
 #include "support/core.hpp"
 #include "support/json_serialization.hpp"
 #include "support/json_validation.hpp"
+#include "support/rum_test_access.hpp"
 
 using namespace datadog;
 
@@ -4523,5 +4529,140 @@ TEST_CASE("dd_rum events", "[unit][rum][c-api]") {
       dd_rum_destroy(rum);
       dd_core_destroy(core);
     }
+  }
+}
+
+namespace {
+bool TimeseriesEnabledAfterConversion(const dd_rum_config_t& c_config) {
+  MockClock clock;
+  const RumConfig cpp_config = RumConfig_FromC(c_config);
+  return RumTestAccess::IsTimeseriesEnabled(impl::Rum(cpp_config, clock));
+}
+
+bool AppForegroundAfterConversion(const dd_rum_config_t& c_config) {
+  MockClock clock;
+  const RumConfig cpp_config = RumConfig_FromC(c_config);
+  return RumTestAccess::IsAppForeground(impl::Rum(cpp_config, clock));
+}
+}  // namespace
+
+TEST_CASE("dd_rum_timeseries_config_init", "[unit][rum][c-api]") {
+  SECTION("M collect all types with the given initial state W initialized") {
+    const bool initial_is_foreground = GENERATE(true, false);
+    dd_rum_timeseries_config_t config{};
+    dd_rum_timeseries_config_init(&config, initial_is_foreground);
+    REQUIRE(
+        config.types == (DD_RUM_TIMESERIES_TYPE_CPU | DD_RUM_TIMESERIES_TYPE_MEMORY)
+    );
+    REQUIRE(config.initial_is_foreground == initial_is_foreground);
+  }
+
+  SECTION("M safely do nothing W config is null") {
+    dd_rum_timeseries_config_init(nullptr, true);
+  }
+}
+
+TEST_CASE("dd_rum_config timeseries", "[unit][rum][c-api]") {
+  dd_rum_config_t config;
+  dd_rum_config_init(&config, "a991ca10-4004-4004-4004-beefbeefbeef");
+
+  SECTION("M be version 3 and disabled W initialized") {
+    REQUIRE(config.version == 3);
+    REQUIRE(config.timeseries.types == 0);
+    REQUIRE_FALSE(TimeseriesEnabledAfterConversion(config));
+  }
+
+  SECTION("M copy value W dd_rum_config_set_timeseries_config") {
+    dd_rum_timeseries_config_t ts{};
+    dd_rum_timeseries_config_init(&ts, true);
+    dd_rum_config_set_timeseries_config(&config, &ts);
+    REQUIRE(config.timeseries.types == ts.types);
+    REQUIRE(config.timeseries.initial_is_foreground);
+  }
+
+  SECTION("M safely do nothing W setter arguments are null") {
+    dd_rum_timeseries_config_t ts{};
+    dd_rum_timeseries_config_init(&ts, true);
+    dd_rum_config_set_timeseries_config(nullptr, &ts);
+    dd_rum_config_set_timeseries_config(&config, nullptr);
+    REQUIRE(config.timeseries.types == 0);
+  }
+
+  SECTION("M enable timeseries W version 3 and types are valid") {
+    const uint32_t mask = GENERATE(
+        static_cast<uint32_t>(DD_RUM_TIMESERIES_TYPE_CPU),
+        static_cast<uint32_t>(DD_RUM_TIMESERIES_TYPE_MEMORY),
+        static_cast<uint32_t>(
+            DD_RUM_TIMESERIES_TYPE_CPU | DD_RUM_TIMESERIES_TYPE_MEMORY
+        ),
+        static_cast<uint32_t>(DD_RUM_TIMESERIES_TYPE_CPU | 0x80u)
+    );
+    config.timeseries.types = mask;
+    REQUIRE(TimeseriesEnabledAfterConversion(config));
+  }
+
+  SECTION("M pass the initial foreground state on W converted") {
+    const bool initial_is_foreground = GENERATE(true, false);
+    dd_rum_timeseries_config_t ts{};
+    dd_rum_timeseries_config_init(&ts, initial_is_foreground);
+    dd_rum_config_set_timeseries_config(&config, &ts);
+    REQUIRE(AppForegroundAfterConversion(config) == initial_is_foreground);
+  }
+
+  SECTION("M keep timeseries disabled W mask is zero or has only unknown bits") {
+    config.timeseries.types = GENERATE(0u, 0x80u, 0xFFFFFFFCu);
+    REQUIRE_FALSE(TimeseriesEnabledAfterConversion(config));
+    MockClock clock;
+    REQUIRE(
+        impl::RumScopeDependencies(RumConfig_FromC(config), clock)
+            .collected_sessions_registry == nullptr
+    );
+  }
+
+  SECTION("M ignore timeseries field W version is 2") {
+    config.timeseries.types = DD_RUM_TIMESERIES_TYPE_CPU;
+    config.version = 2;
+    REQUIRE_FALSE(TimeseriesEnabledAfterConversion(config));
+  }
+
+  SECTION("M accept versions 1 through 3 W registering RUM") {
+    const uint32_t version = GENERATE(1u, 2u, 3u);
+    auto test = CoreTestHarness::Init();
+    dd_core_t* core = CoreTestHarness::WrapForC(test);
+    config.version = version;
+    dd_rum_t* rum = dd_rum_init(core, &config);
+    REQUIRE(rum != nullptr);
+    dd_rum_destroy(rum);
+    dd_core_destroy(core);
+  }
+}
+
+TEST_CASE("dd_rum_on_app_foreground / dd_rum_on_app_background", "[unit][rum][c-api]") {
+  SECTION("M safely do nothing W rum is null") {
+    dd_rum_on_app_foreground(nullptr);
+    dd_rum_on_app_background(nullptr);
+  }
+
+  SECTION("M accept reports before, during and after the SDK runs") {
+    auto test = CoreTestHarness::Init();
+    dd_core_t* core = CoreTestHarness::WrapForC(test);
+    dd_rum_config_t config;
+    dd_rum_config_init(&config, "a991ca10-4004-4004-4004-beefbeefbeef");
+    dd_rum_timeseries_config_t ts{};
+    dd_rum_timeseries_config_init(&ts, false);
+    dd_rum_config_set_timeseries_config(&config, &ts);
+
+    dd_rum_t* rum = dd_rum_init(core, &config);
+    REQUIRE(rum != nullptr);
+    dd_rum_on_app_foreground(rum);
+    REQUIRE(dd_core_start(core));
+    dd_rum_on_app_background(rum);
+    dd_rum_on_app_foreground(rum);
+    dd_core_stop(core);
+    dd_rum_on_app_background(rum);
+
+    REQUIRE(test.diagnostics.error.empty());
+    dd_rum_destroy(rum);
+    dd_core_destroy(core);
   }
 }

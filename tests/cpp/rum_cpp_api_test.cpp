@@ -5,6 +5,7 @@
 // Copyright 2025-Present Datadog, Inc.
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <functional>
 #include <nlohmann/json.hpp>
 #include <string_view>
@@ -12,9 +13,11 @@
 
 #include "datadog/rum.hpp"
 
+#include "mock/clock.hpp"
 #include "support/core.hpp"
 #include "support/json_serialization.hpp"
 #include "support/json_validation.hpp"
+#include "support/rum_test_access.hpp"
 
 using namespace datadog;
 
@@ -3902,5 +3905,90 @@ TEST_CASE("Rum events", "[unit][rum][cpp-api]") {
       // And the assertions in our test case's assert callback hold true
       tt.assert_func(events);
     }
+  }
+}
+
+namespace {
+bool TimeseriesEnabled(const RumConfig& config) {
+  MockClock clock;
+  return RumTestAccess::IsTimeseriesEnabled(impl::Rum(config, clock));
+}
+}  // namespace
+
+TEST_CASE("Timeseries", "[unit][rum][cpp-api]") {
+  SECTION("M be disabled W no timeseries config is set") {
+    const RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
+    REQUIRE_FALSE(TimeseriesEnabled(config));
+  }
+
+  SECTION("M enable collection W a timeseries config is set") {
+    RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
+    config.SetTimeseriesConfiguration(TimeseriesConfiguration(false));
+    REQUIRE(TimeseriesEnabled(config));
+  }
+
+  SECTION("M stay disabled W types are empty") {
+    RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
+    config.SetTimeseriesConfiguration(TimeseriesConfiguration(true).SetTypes({}));
+    REQUIRE_FALSE(TimeseriesEnabled(config));
+  }
+
+  SECTION("M enable collection W a single type is set") {
+    RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
+    config.SetTimeseriesConfiguration(
+        TimeseriesConfiguration(true).SetTypes({TimeseriesType::Cpu})
+    );
+    REQUIRE(TimeseriesEnabled(config));
+  }
+
+  SECTION("M create the collected sessions registry only W timeseries are enabled") {
+    MockClock clock;
+    RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
+    REQUIRE(
+        impl::RumScopeDependencies(config, clock).collected_sessions_registry == nullptr
+    );
+
+    config.SetTimeseriesConfiguration(TimeseriesConfiguration(true).SetTypes({}));
+    REQUIRE(
+        impl::RumScopeDependencies(config, clock).collected_sessions_registry == nullptr
+    );
+
+    config.SetTimeseriesConfiguration(TimeseriesConfiguration(true));
+    REQUIRE(
+        impl::RumScopeDependencies(config, clock).collected_sessions_registry != nullptr
+    );
+  }
+
+  SECTION("M accept reports W timeseries are not configured") {
+    auto test = CoreTestHarness::Init();
+    auto core = CoreTestHarness::WrapForCpp(test);
+    auto rum = Rum::Register(core, RumConfig("a991ca10-4004-4004-4004-beefbeefbeef"));
+    core->Start();
+    rum->OnEnterBackground();
+    rum->OnEnterForeground();
+    core->Stop();
+    REQUIRE(test.diagnostics.error.empty());
+  }
+
+  SECTION("M accept reports before, during and after the SDK runs") {
+    auto test = CoreTestHarness::Init();
+    auto core = CoreTestHarness::WrapForCpp(test);
+    RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
+    config.SetTimeseriesConfiguration(TimeseriesConfiguration(false));
+    auto rum = Rum::Register(core, config);
+    rum->OnEnterForeground();
+    core->Start();
+    rum->OnEnterBackground();
+    rum->OnEnterForeground();
+    core->Stop();
+    rum->OnEnterBackground();
+    REQUIRE(test.diagnostics.error.empty());
+  }
+
+  SECTION("M accept reports W the Rum interface is a no-op") {
+    auto rum =
+        Rum::Register(nullptr, RumConfig("a991ca10-4004-4004-4004-beefbeefbeef"));
+    rum->OnEnterForeground();
+    rum->OnEnterBackground();
   }
 }

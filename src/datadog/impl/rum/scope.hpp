@@ -41,8 +41,8 @@ struct RumScopeDependencies {
   std::shared_ptr<const RumContextReceiver> context_receiver;  // May be null
   /**
    * Sessions for which timeseries data was collected; filled by the timeseries
-   * pipelines and read when RUM events are built. Null if timeseries are disabled,
-   * which is always the case until timeseries collection is wired into RUM.
+   * pipelines and read when RUM events are built. Null if timeseries are disabled
+   * (no TimeseriesConfiguration or empty types).
    */
   std::shared_ptr<CollectedTimeseriesSessionRegistry> collected_sessions_registry;
 

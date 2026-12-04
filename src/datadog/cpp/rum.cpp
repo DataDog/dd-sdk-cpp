@@ -59,6 +59,23 @@ RumConfig& RumConfig::SetContextReceiver(RumContextReceiver receiver) {
   return *this;
 }
 
+TimeseriesConfiguration::TimeseriesConfiguration(bool in_initial_is_foreground)
+    : initial_is_foreground(in_initial_is_foreground) {}
+
+TimeseriesConfiguration& TimeseriesConfiguration::SetTypes(
+    std::set<TimeseriesType> value
+) {
+  types = std::move(value);
+  return *this;
+}
+
+RumConfig& RumConfig::SetTimeseriesConfiguration(
+    const TimeseriesConfiguration& configuration
+) {
+  timeseries_configuration = configuration;
+  return *this;
+}
+
 Rum::Rum(Rum::PrivateCtorTag)
     : _impl(nullptr),
       _diagnostic_handler(nullptr),
@@ -360,6 +377,18 @@ void Rum::ReportAppDisplayInitialized() {
 void Rum::ReportAppFullyDisplayed() {
   if (_impl) {
     _impl->ReportAppFullyDisplayed();
+  }
+}
+
+void Rum::OnEnterForeground() {
+  if (_impl) {
+    _impl->OnEnterForeground();
+  }
+}
+
+void Rum::OnEnterBackground() {
+  if (_impl) {
+    _impl->OnEnterBackground();
   }
 }
 
