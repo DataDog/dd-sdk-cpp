@@ -38,7 +38,10 @@ TempDirectory::~TempDirectory() {
 
 CoreConfig MakeBenchmarkConfig(const std::filesystem::path& storage_path) {
   CoreConfig config("benchmark-client-token", "benchmark-service", "benchmark");
-  config.SetApplicationStoragePath(storage_path.string());
+  // The SDK expects a UTF-8 path, but on Windows, path::string() converts to the active
+  // code page. u8string() returns std::string before C++20 and std::u8string after.
+  const auto utf8_path = storage_path.u8string();
+  config.SetApplicationStoragePath(std::string(utf8_path.begin(), utf8_path.end()));
   config.SetDiagnosticHandler(nullptr);
   config.Internal_UseCustomEndpoint(BENCHMARK_CUSTOM_ENDPOINT);
   return config;
