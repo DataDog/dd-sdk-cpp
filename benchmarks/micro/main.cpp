@@ -25,6 +25,8 @@ using datadog::bench::IsRunningUnderValgrind;
 int main(int argc, char** argv) {
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
+    // Arguments that Google Benchmark didn't recognize have been printed to stderr;
+    // don't run the benchmarks with options the caller didn't intend
     return 1;
   }
 
