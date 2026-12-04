@@ -571,6 +571,9 @@ static bool handle_crash_that_had_active_view(
   if (parser.values.session_has_replay) {
     ev.session.has_replay = true;
   }
+  if (parser.values.session_has_timeseries) {
+    ev.session.has_timeseries = true;
+  }
   if (!parser.values.view_name.empty()) {
     ev.view.name = parser.values.view_name;
   }

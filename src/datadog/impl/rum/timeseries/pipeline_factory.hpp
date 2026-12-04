@@ -12,9 +12,9 @@
 #include "datadog/impl/core/platform/clock.hpp"
 #include "datadog/impl/core/platform/cpu_info_provider.hpp"
 #include "datadog/impl/core/platform/memory_info_provider.hpp"
-#include "datadog/impl/rum/timeseries/collected_session_registry.hpp"
 #include "datadog/impl/rum/timeseries/configuration.hpp"
 #include "datadog/impl/rum/timeseries/pipeline.hpp"
+#include "datadog/impl/rum/timeseries/session_registry.hpp"
 #include "datadog/impl/types/diagnostics.hpp"
 
 namespace datadog::impl {

@@ -564,6 +564,8 @@ void RumViewScope::SendViewEvent(
       _num_view_events_sent++
   );
 
+  ev.session.has_timeseries = deps.HasTimeseries(session.GetSessionID());
+
   // Set essential view properties
 
   // The 'view.is_active' property remains true while the view is waiting for resource
@@ -649,6 +651,8 @@ void RumViewScope::SendErrorEvent(
       payload.source
   );
 
+  ev.session.has_timeseries = deps.HasTimeseries(session.GetSessionID());
+
   // Set essential view properties
   if (!_name.empty()) {
     ev.view.name.value = _name;
@@ -729,6 +733,8 @@ void RumViewScope::SendLongTaskEvent(
       UUID::Random(),
       duration_ns
   );
+
+  ev.session.has_timeseries = deps.HasTimeseries(session.GetSessionID());
 
   // Set essential view properties
   if (!_name.empty()) {

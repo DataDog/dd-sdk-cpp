@@ -21,10 +21,10 @@
 #include "datadog/impl/core/feature_scope.hpp"
 #include "datadog/impl/rum/timeseries/bound_session.hpp"
 #include "datadog/impl/rum/timeseries/buffer.hpp"
-#include "datadog/impl/rum/timeseries/collected_session_registry.hpp"
 #include "datadog/impl/rum/timeseries/data_point.hpp"
 #include "datadog/impl/rum/timeseries/data_points_reader.hpp"
 #include "datadog/impl/rum/timeseries/event_factory.hpp"
+#include "datadog/impl/rum/timeseries/session_registry.hpp"
 #include "datadog/impl/types/assert.hpp"
 #include "datadog/impl/types/diagnostics.hpp"
 
