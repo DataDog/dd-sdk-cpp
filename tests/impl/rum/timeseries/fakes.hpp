@@ -244,6 +244,7 @@ struct Fixture final {
 
   std::mutex mutex;
   bool hold = false;
+  bool reject = false;  // posts fail, as when the context queue is stopped
   std::vector<ContextThreadFunc> held;
   std::atomic<int> posts{0};
 
@@ -263,10 +264,14 @@ struct Fixture final {
             std::lock_guard lock(mutex);
             if (hold) {
               held.push_back(std::move(func));
-              return;
+              return true;
+            }
+            if (reject) {
+              return false;
             }
           }
           Run(func);
+          return true;
         },
         diagnostics.CreateTestLogger()
     );

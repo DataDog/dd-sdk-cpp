@@ -95,6 +95,22 @@ TEST_CASE("Pipeline", "[unit][rum][timeseries]") {
     }
   }
 
+  SECTION("M log an error and drop the batch W the post is rejected") {
+    Fixture f;
+    f.reject = true;
+    f.Execute(3);
+    CHECK(f.posts == 1);
+    CHECK(f.writer_capture.events.empty());
+    REQUIRE(f.diagnostics.error.size() == 1);
+    CHECK(f.diagnostics.error[0].find("dropping batch") != std::string::npos);
+
+    // The batch is gone, not retried
+    f.reject = false;
+    f.Flush();
+    CHECK(f.posts == 1);
+    CHECK(f.writer_capture.events.empty());
+  }
+
   SECTION("M skip the point W reader has no value") {
     Fixture f;
     f.pipeline->Execute();

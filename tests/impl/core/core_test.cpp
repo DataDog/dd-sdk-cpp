@@ -307,6 +307,98 @@ TEST_CASE("Core Lifecycle", "[unit]") {
   }
 }
 
+/**
+ * Feature that records OnBeforeCoreStop() calls and posts work to the context thread
+ * from inside it, as a feature flushing buffered data would.
+ */
+class BeforeCoreStopFeature : public MockFeature {
+ public:
+  std::atomic<int> num_before_core_stop_calls{0};
+  int num_stop_calls_at_before_core_stop{-1};
+  bool before_core_stop_post_accepted{false};
+  std::atomic<bool> posted_func_ran{false};
+  std::atomic<bool> posted_event_written{false};
+
+  BeforeCoreStopFeature(const char (&id_fourcc)[5], std::string_view feature_name)
+      : MockFeature(CreateFeatureId(id_fourcc), feature_name) {}
+
+ public:
+  void OnBeforeCoreStop() override {
+    num_before_core_stop_calls++;
+    num_stop_calls_at_before_core_stop = num_stop_calls;
+    before_core_stop_post_accepted = _scope->ExecuteOnContextThread(
+        [this](const CoreContext&, const EventWriter& writer, const MessagePublisher&) {
+          posted_func_ran = true;
+          posted_event_written = writer("final-flush", {}, false);
+        }
+    );
+  }
+};
+
+TEST_CASE("Core OnBeforeCoreStop", "[unit][core]") {
+  DiagnosticMessageBuffer diagnostics;
+
+  SECTION("M call OnBeforeCoreStop on each feature before Stop W core is stopped") {
+    impl::Core core = _make_core(diagnostics);
+    REQUIRE(core.Init());
+    auto first = std::make_shared<BeforeCoreStopFeature>("FRST", "first");
+    auto second = std::make_shared<BeforeCoreStopFeature>("SCND", "second");
+    REQUIRE(core.RegisterFeature(first));
+    REQUIRE(core.RegisterFeature(second));
+    REQUIRE(core.Start());
+    REQUIRE(first->num_before_core_stop_calls == 0);
+    REQUIRE(second->num_before_core_stop_calls == 0);
+
+    core.Stop();
+
+    for (const auto& feature : {first, second}) {
+      CHECK(feature->num_before_core_stop_calls == 1);
+      // OnBeforeCoreStop() ran before Stop()
+      CHECK(feature->num_stop_calls_at_before_core_stop == 0);
+      CHECK(feature->num_stop_calls == 1);
+    }
+  }
+
+  SECTION("M run work posted from OnBeforeCoreStop W core is stopped") {
+    impl::Core core = _make_core(diagnostics);
+    REQUIRE(core.Init());
+    auto feature = std::make_shared<BeforeCoreStopFeature>("FRST", "first");
+    REQUIRE(core.RegisterFeature(feature));
+    REQUIRE(core.Start());
+
+    core.Stop();
+
+    // The post was accepted, and the context thread drained it before exiting
+    CHECK(feature->before_core_stop_post_accepted);
+    CHECK(feature->posted_func_ran);
+    CHECK(feature->posted_event_written);
+  }
+
+  SECTION("M not call OnBeforeCoreStop W core was never started") {
+    impl::Core core = _make_core(diagnostics);
+    REQUIRE(core.Init());
+    auto feature = std::make_shared<BeforeCoreStopFeature>("FRST", "first");
+    REQUIRE(core.RegisterFeature(feature));
+
+    core.Stop();
+
+    CHECK(feature->num_before_core_stop_calls == 0);
+  }
+
+  SECTION("M not call OnBeforeCoreStop again W Stop is called twice") {
+    impl::Core core = _make_core(diagnostics);
+    REQUIRE(core.Init());
+    auto feature = std::make_shared<BeforeCoreStopFeature>("FRST", "first");
+    REQUIRE(core.RegisterFeature(feature));
+    REQUIRE(core.Start());
+
+    core.Stop();
+    core.Stop();
+
+    CHECK(feature->num_before_core_stop_calls == 1);
+  }
+}
+
 // Like _make_core, but also hands back a raw pointer to the underlying MockFilesystem
 // (owned by the returned Core's CoreSubsystems) so tests can inspect the resulting
 // on-disk state.
