@@ -79,7 +79,7 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
   SECTION("M create a CPU and a memory pipeline W default config") {
     DiagnosticMessageBuffer diagnostics;
     const PipelineFactory factory = MakeFactory(TimeseriesConfig{}, diagnostics);
-    CHECK(factory.Create(BoundSession()).size() == 2);
+    CHECK(factory.Create(SessionState()).size() == 2);
     CHECK(diagnostics.TotalSize() == 0);
   }
 
@@ -88,7 +88,7 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
     TimeseriesConfig config;
     config.types.clear();
     const PipelineFactory factory = MakeFactory(config, diagnostics);
-    CHECK(factory.Create(BoundSession()).empty());
+    CHECK(factory.Create(SessionState()).empty());
     CHECK(diagnostics.TotalSize() == 0);
   }
 
@@ -102,6 +102,7 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
         RumSessionType::User,
         RumSessionPrecondition::UserAppLaunch,
         100.0f,
+        Timestamp{},
     };
     CHECK(factory.Create(zero).empty());
     CHECK(diagnostics.warning.size() == 1);
@@ -115,7 +116,7 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
     const PipelineFactory factory = MakeFactory(config, diagnostics);
 
     const std::vector<std::shared_ptr<IPipeline>> pipelines =
-        factory.Create(BoundSession());
+        factory.Create(SessionState());
     REQUIRE(pipelines.size() == 1);
     REQUIRE(pipelines[0] != nullptr);
     CHECK(pipelines[0]->Interval() == std::chrono::milliseconds(250));
@@ -133,7 +134,7 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
           return true;
         });
     const std::vector<std::shared_ptr<IPipeline>> pipelines =
-        factory.Create(BoundSession());
+        factory.Create(SessionState());
     REQUIRE(pipelines.size() == 1);
 
     // The first sample only takes the baseline, and the steady clock may need a few
@@ -169,7 +170,7 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
     const PipelineFactory factory = MakeFactory(config, diagnostics);
 
     const std::vector<std::shared_ptr<IPipeline>> pipelines =
-        factory.Create(BoundSession());
+        factory.Create(SessionState());
     REQUIRE(pipelines.size() == 1);
     REQUIRE(pipelines[0] != nullptr);
     CHECK(pipelines[0]->Interval() == std::chrono::milliseconds(250));
@@ -187,7 +188,7 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
           return true;
         });
     const std::vector<std::shared_ptr<IPipeline>> pipelines =
-        factory.Create(BoundSession());
+        factory.Create(SessionState());
     REQUIRE(pipelines.size() == 1);
 
     // Every sample is a value: two samples fill the buffer
