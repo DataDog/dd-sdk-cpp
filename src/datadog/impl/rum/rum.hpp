@@ -8,7 +8,9 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <shared_mutex>
 #include <string>
 #include <string_view>
@@ -18,12 +20,19 @@
 
 #include "datadog/impl/core/feature.hpp"
 #include "datadog/impl/core/platform/clock.hpp"
+#include "datadog/impl/core/platform/cpu_info_provider.hpp"
+#include "datadog/impl/core/platform/memory_info_provider.hpp"
 #include "datadog/impl/core/scheduler.hpp"
 #include "datadog/impl/rum/command.hpp"
 #include "datadog/impl/rum/context.hpp"
 #include "datadog/impl/rum/resource_types.hpp"
 #include "datadog/impl/rum/scopes/application.hpp"
+#include "datadog/impl/rum/timeseries/collector.hpp"
+#include "datadog/impl/rum/timeseries/configuration.hpp"
 #include "datadog/impl/types/diagnostics.hpp"
+
+// Test-only access to the private members of datadog::impl::Rum
+struct RumTestAccess;
 
 namespace datadog::impl {
 
@@ -44,6 +53,9 @@ class Rum final : public Feature {
 
   std::optional<std::function<void(const FeatureMessage&)>>
   MakeMessageHandler() override;
+
+  /** Stops timeseries collection, writing the buffered data while it still can. */
+  void OnBeforeCoreStop() override;
 
  protected:
   /** Responds to SDK start by creating an initial RUM session. */
@@ -179,7 +191,15 @@ class Rum final : public Feature {
    */
   void ReportAppFullyDisplayed();
 
+  /** Handles an OnEnterForeground API call; see datadog::Rum::OnEnterForeground(). */
+  void OnEnterForeground();
+
+  /** Handles an OnEnterBackground API call; see datadog::Rum::OnEnterBackground(). */
+  void OnEnterBackground();
+
  private:
+  friend struct ::RumTestAccess;
+
   RumCommandParams GetBaseCommandParams(
       const Attribute& attributes = Attribute()
   ) const;
@@ -194,6 +214,27 @@ class Rum final : public Feature {
    * call. Must be called on the context thread after `UpdateApplicationSnapshot()`.
    */
   void BroadcastStateChanges(const MessagePublisher& publisher);
+
+  /** Whether RumConfig has a TimeseriesConfiguration with at least one type. */
+  bool IsTimeseriesEnabled() const;
+
+  /**
+   * Records whether the application is in the foreground and hands it to the timeseries
+   * collector, if the SDK runs.
+   */
+  void SetAppForeground(bool is_foreground);
+
+  /**
+   * Creates the timeseries collector for this run of the SDK. No-op if timeseries are
+   * disabled.
+   */
+  void StartTimeseries();
+
+  /**
+   * Context thread, after every command: reports the session timeseries can be
+   * collected for (sampled and active) to the timeseries collector, if any.
+   */
+  void UpdateTimeseriesSession();
 
  private:
   // Global attributes applied to all RUM events
@@ -219,6 +260,26 @@ class Rum final : public Feature {
 
   // Guards against duplicate ReportAppFullyDisplayed() calls; cleared on Stop()
   std::atomic<bool> _ttfd_reported{false};
+
+  // From RumConfig::timeseries_configuration; empty when timeseries are disabled
+  std::set<TimeseriesType> _timeseries_types;
+  // Not configurable by the application; tests replace it via RumTestAccess
+  InternalTimeseriesConfiguration _internal_timeseries_configuration;
+  // Set only if timeseries are enabled; tests replace them. Rum owns them and passes
+  // them by reference to the pipelines, which never outlive it: declared before the
+  // collector and the scheduler, so they are destroyed after them
+  std::unique_ptr<const platform::ICpuInfoProvider> _cpu_info_provider;
+  std::unique_ptr<const platform::IMemoryInfoProvider> _memory_info_provider;
+
+  mutable std::mutex _timeseries_mutex;
+  // Whether the application is in the foreground, as it last reported; starts from
+  // TimeseriesConfiguration's initial value and is kept across restarts. Guarded by
+  // _timeseries_mutex
+  bool _is_app_foreground;
+  // Starts and stops the timeseries pipelines; created by Start(), dropped by Stop().
+  // Null if timeseries are disabled. The pointer is guarded by _timeseries_mutex; the
+  // collector itself is thread-safe
+  std::shared_ptr<TimeseriesCollector> _timeseries_collector;
 
   // HTTP request details used on upload; owned by the upload thread
   std::string _request_url;

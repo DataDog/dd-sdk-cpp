@@ -17,7 +17,8 @@
 namespace datadog::impl {
 
 PipelineFactory::PipelineFactory(
-    TimeseriesConfig config,
+    std::set<TimeseriesType> types,
+    InternalTimeseriesConfiguration internal_config,
     const platform::IClock& clock,
     const platform::ICpuInfoProvider& cpu_info_provider,
     const platform::IMemoryInfoProvider& memory_info_provider,
@@ -25,7 +26,8 @@ PipelineFactory::PipelineFactory(
     RunOnContextThread run_on_context_thread,
     DiagnosticLogger logger
 )
-    : _config(std::move(config)),
+    : _types(std::move(types)),
+      _internal_config(internal_config),
       _clock(&clock),
       _cpu_info_provider(&cpu_info_provider),
       _memory_info_provider(&memory_info_provider),
@@ -42,8 +44,8 @@ std::vector<std::shared_ptr<IPipeline>> PipelineFactory::Create(
   }
 
   std::vector<std::shared_ptr<IPipeline>> pipelines;
-  pipelines.reserve(_config.types.size());
-  for (const TimeseriesType type : _config.types) {
+  pipelines.reserve(_types.size());
+  for (const TimeseriesType type : _types) {
     std::shared_ptr<IPipeline> pipeline;
     switch (type) {
       case TimeseriesType::Cpu:
@@ -71,10 +73,10 @@ std::shared_ptr<IPipeline> PipelineFactory::CreateCpuPipeline(
   return Pipeline<double>::Create(
       session,
       std::make_unique<CpuReader>(
-          *_clock, _config.sampling_interval, *_cpu_info_provider
+          *_clock, _internal_config.sampling_interval, *_cpu_info_provider
       ),
       std::make_unique<CpuEventFactory>(),
-      Buffer<double>(_config.buffer_size),
+      Buffer<double>(_internal_config.buffer_size),
       _collected_sessions_registry,
       _run_on_context_thread,
       _logger
@@ -87,10 +89,10 @@ std::shared_ptr<IPipeline> PipelineFactory::CreateMemoryPipeline(
   return Pipeline<platform::MemoryUsage>::Create(
       session,
       std::make_unique<MemoryReader>(
-          *_clock, _config.sampling_interval, *_memory_info_provider
+          *_clock, _internal_config.sampling_interval, *_memory_info_provider
       ),
       std::make_unique<MemoryEventFactory>(),
-      Buffer<platform::MemoryUsage>(_config.buffer_size),
+      Buffer<platform::MemoryUsage>(_internal_config.buffer_size),
       _collected_sessions_registry,
       _run_on_context_thread,
       _logger

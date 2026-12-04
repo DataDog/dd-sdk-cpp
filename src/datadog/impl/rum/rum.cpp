@@ -9,19 +9,54 @@
 #include <mutex>
 #include <shared_mutex>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "datadog/impl/core/feature_message.hpp"
 #include "datadog/impl/core/http/body_writer_tlv.hpp"
 #include "datadog/impl/core/http/request_builder.hpp"
 #include "datadog/impl/crash_processing/crash_events.hpp"
 #include "datadog/impl/rum/resource_types.hpp"
+#include "datadog/impl/rum/timeseries/pipeline_factory.hpp"
 
 namespace datadog::impl {
+
 Rum::Rum(const RumConfig& config, const platform::IClock& clock)
     : _global_attributes(Attribute::Object(8)),
       _deps(config, clock),
       _application(_deps),
-      _application_snapshot() {}
+      _application_snapshot(),
+      _timeseries_types(
+          config.timeseries_configuration ? config.timeseries_configuration->types
+                                          : std::set<TimeseriesType>{}
+      ),
+      _is_app_foreground(
+          config.timeseries_configuration &&
+          config.timeseries_configuration->initial_is_foreground
+      ) {
+  // The internal configuration keeps its defaults
+  if (IsTimeseriesEnabled()) {
+    _cpu_info_provider = std::make_unique<platform::CpuInfoProvider>();
+    _memory_info_provider = std::make_unique<platform::MemoryInfoProvider>();
+  }
+}
+
+bool Rum::IsTimeseriesEnabled() const { return !_timeseries_types.empty(); }
+
+void Rum::OnEnterForeground() { SetAppForeground(true); }
+
+void Rum::OnEnterBackground() { SetAppForeground(false); }
+
+void Rum::SetAppForeground(bool is_foreground) {
+  // Recorded even while the SDK is stopped: the next Start() reads it. Handed to the
+  // collector under the same lock, so concurrent reports reach it in the order they
+  // were recorded
+  std::lock_guard lock(_timeseries_mutex);
+  _is_app_foreground = is_foreground;
+  if (_timeseries_collector) {
+    _timeseries_collector->SetForeground(is_foreground);
+  }
+}
 
 std::optional<Report> Rum::UploadThread_PrepareReport(
     BatchReader& reader, HttpRequestBuilder& builder
@@ -217,14 +252,36 @@ void Rum::Start() {
       }
   );
 
+  // Before SDKInit is dispatched, so that the collector sees the first session
+  StartTimeseries();
+
   // Dispatch SDKInit to start first session
   DispatchAsync(RumCommand::SDKInit(GetBaseCommandParams()));
 };
 
+void Rum::OnBeforeCoreStop() {
+  // Stop timeseries collection: the buffered data is posted to the context queue,
+  // which still accepts it, and Core drains it before the context thread exits. The
+  // collector is dropped, so that the commands still processed until then and later
+  // visibility reports don't start collection again
+  std::lock_guard lock(_timeseries_mutex);
+  if (_timeseries_collector) {
+    _timeseries_collector->Shutdown();
+    _timeseries_collector.reset();
+  }
+}
+
 void Rum::Stop() {
+  // OnBeforeCoreStop() normally dropped the collector already; drop it in any case
+  // before the scheduler, so that no visibility report reaches the scheduler through
+  // it from now on. A new collector is created on the next Start()
+  {
+    std::lock_guard lock(_timeseries_mutex);
+    _timeseries_collector.reset();
+  }
+
   // Wait for any in-flight periodic task so none runs after Stop() returns. Core calls
-  // Stop() after the context queue has stopped, so work a task enqueues during SDK
-  // shutdown is dropped; acceptable for periodic sampling (at most the last sample)
+  // Stop() after the context queue has stopped, so work a task enqueues now is dropped
   if (_vital_scheduler) {
     _vital_scheduler->Shutdown(true);
     _vital_scheduler.reset();
@@ -443,6 +500,84 @@ void Rum::ReportAppFullyDisplayed() {
   DispatchAsync(RumCommand::ReportAppFullyDisplayed(GetBaseCommandParams()));
 }
 
+void Rum::StartTimeseries() {
+  if (!_scope || !IsTimeseriesEnabled()) {
+    return;
+  }
+  DATADOG_ASSERT(
+      _internal_timeseries_configuration.buffer_size > 0,
+      "timeseries buffer size must be positive"
+  );
+  DATADOG_ASSERT(
+      _internal_timeseries_configuration.sampling_interval > Duration::zero() &&
+          _internal_timeseries_configuration.sampling_interval <= Scheduler::MAX_PERIOD,
+      "timeseries sampling interval must be in (0, Scheduler::MAX_PERIOD]"
+  );
+
+  const auto weak_rum =
+      std::weak_ptr<Rum>(std::static_pointer_cast<Rum>(shared_from_this()));
+
+  // Called by the pipelines to write their data: from the scheduler thread, or from the
+  // thread that stops collection. _scope stays valid while they run: Stop() shuts the
+  // scheduler down and drops the collector before Core drops _scope
+  auto run_on_context_thread = [weak_rum](const ContextThreadFunc& func) {
+    auto rum = weak_rum.lock();
+    return rum && rum->_scope && rum->_scope->ExecuteOnContextThread(func);
+  };
+  auto factory = std::make_shared<PipelineFactory>(
+      _timeseries_types,
+      _internal_timeseries_configuration,
+      _deps.clock,
+      *_cpu_info_provider,
+      *_memory_info_provider,
+      _deps.collected_sessions_registry,
+      run_on_context_thread,
+      _deps.diagnostic_logger
+  );
+
+  // Under the lock: a visibility report is either recorded before the collector is
+  // created from it, or handed to the collector afterwards
+  std::lock_guard lock(_timeseries_mutex);
+  _timeseries_collector = TimeseriesCollector::Create(
+      [factory](const TimeseriesBoundSession& session) {
+        return factory->Create(session);
+      },
+      *_vital_scheduler,
+      _deps.clock,
+      _deps.diagnostic_logger,
+      _is_app_foreground
+  );
+}
+
+void Rum::UpdateTimeseriesSession() {
+  if (!IsTimeseriesEnabled()) {
+    return;
+  }
+  std::lock_guard lock(_timeseries_mutex);
+  if (!_timeseries_collector) {
+    return;
+  }
+
+  // Only a sampled, active session collects timeseries. The state is built from the
+  // session scope itself: RumFeatureContext zeroes the ID of unsampled sessions and has
+  // no precondition
+  std::optional<TimeseriesBoundSession> state;
+  if (auto session_opt = _application.GetActiveSession()) {
+    const RumSessionScope& session = *session_opt;
+    if (session.IsSampled() && session.IsActive()) {
+      state.emplace(
+          _deps.application_id,
+          session.GetSessionID(),
+          RumSessionType::User,
+          session.GetStartReason(),
+          _deps.GetSessionSampleRate(),
+          session.GetExpiryDeadline()
+      );
+    }
+  }
+  _timeseries_collector->SetSessionState(state);
+}
+
 RumCommandParams Rum::GetBaseCommandParams(const Attribute& attributes) const {
   // Create a shallow copy of the global attributes
   std::shared_lock read_only_lock(_global_attributes_mutex);
@@ -479,6 +614,9 @@ void Rum::DispatchAsync(const RumCommand& command) {
     }
     rum->_application.Process(cmd, context, writer);
     rum->UpdateApplicationSnapshot();
+    // Synchronously, before ctx.rum describes a new session: pipelines of a session
+    // that just ended must stop before they sample anything for the next one
+    rum->UpdateTimeseriesSession();
     rum->BroadcastStateChanges(publisher);
   });
 

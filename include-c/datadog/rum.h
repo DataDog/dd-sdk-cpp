@@ -60,6 +60,50 @@ typedef void (*dd_rum_context_receiver_t)(
     const dd_rum_context_message_t* message, void* userdata
 );
 
+/**
+ * Kinds of process metrics that can be collected as RUM timeseries. Combine with
+ * bitwise OR in dd_rum_timeseries_config_t::types.
+ *
+ * This API is in preview and may change in future releases.
+ */
+typedef enum {
+  /** Process CPU usage, as a percentage of the total capacity of all logical CPUs. */
+  DD_RUM_TIMESERIES_TYPE_CPU = 1u << 0,
+  /** Process memory usage. */
+  DD_RUM_TIMESERIES_TYPE_MEMORY = 1u << 1
+} dd_rum_timeseries_type_t;
+
+/**
+ * Configuration of RUM timeseries collection: initialize with
+ * dd_rum_timeseries_config_init(), modify the fields as needed, then pass it to
+ * dd_rum_config_set_timeseries_config().
+ *
+ * This API is in preview and may change in future releases.
+ */
+typedef struct dd_rum_timeseries_config {
+  /**
+   * Bitwise OR of dd_rum_timeseries_type_t values selecting which timeseries to
+   * collect; unknown bits are ignored. Zero disables timeseries collection.
+   */
+  uint32_t types;
+  /**
+   * Whether the application is in the foreground when RUM is initialized. Report every
+   * later change with dd_rum_on_app_foreground() and dd_rum_on_app_background():
+   * timeseries are only collected in the foreground.
+   */
+  bool initial_is_foreground;
+} dd_rum_timeseries_config_t;
+
+/**
+ * Initializes a dd_rum_timeseries_config_t that collects every timeseries type, with
+ * the given initial foreground state.
+ *
+ * This API is in preview and may change in future releases.
+ */
+DATADOG_API void dd_rum_timeseries_config_init(
+    dd_rum_timeseries_config_t* config, bool initial_is_foreground
+);
+
 typedef struct dd_rum_config {
   uint32_t version;
   dd_uuid_t application_id;
@@ -68,6 +112,8 @@ typedef struct dd_rum_config {
   // Fields below are present only when version >= 2
   dd_rum_context_receiver_t context_receiver;
   void* context_receiver_userdata;
+  // Fields below are present only when version >= 3
+  dd_rum_timeseries_config_t timeseries;  // types == 0: timeseries disabled (default)
 } dd_rum_config_t;
 
 /**
@@ -121,6 +167,17 @@ DATADOG_API void dd_rum_config_set_context_receiver(
  */
 DATADOG_API void dd_rum_config_set_context_receiver_userdata(
     dd_rum_config_t* config, void* userdata
+);
+
+/**
+ * Enables the collection of RUM timeseries (e.g. process CPU and memory usage) with the
+ * given configuration, which is copied. Timeseries are disabled by default; a config
+ * with `types` of zero disables them.
+ *
+ * This API is in preview and may change in future releases.
+ */
+DATADOG_API void dd_rum_config_set_timeseries_config(
+    dd_rum_config_t* config, const dd_rum_timeseries_config_t* value
 );
 
 // === RUM feature interface ===
@@ -485,6 +542,25 @@ DATADOG_API void dd_rum_report_app_display_initialized(dd_rum_t* rum);
  * dropped.
  */
 DATADOG_API void dd_rum_report_app_fully_displayed(dd_rum_t* rum);
+
+/**
+ * Reports that the application is now in the foreground. RUM timeseries (see
+ * dd_rum_config_set_timeseries_config()) are only collected in the foreground; the
+ * state before the first report is dd_rum_timeseries_config_t::initial_is_foreground.
+ * Thread-safe; may be called while the SDK is stopped, and the state is kept across
+ * restarts.
+ *
+ * This API is in preview and may change in future releases.
+ */
+DATADOG_API void dd_rum_on_app_foreground(dd_rum_t* rum);
+
+/**
+ * Reports that the application is now in the background: timeseries collection stops,
+ * and the data collected so far is written. See dd_rum_on_app_foreground().
+ *
+ * This API is in preview and may change in future releases.
+ */
+DATADOG_API void dd_rum_on_app_background(dd_rum_t* rum);
 
 // === RUM operations ===
 
