@@ -25,6 +25,9 @@ async def main(t: TestContext):
     """
     # Given an initial SDK process, with both RUM and crash reporting enabled
     # When that process establishes some RUM state and then experiences a crash
+    # (flush-work ensures the view event is recorded before the crash, and the sleep
+    # ensures the crash happens at least a few milliseconds after the view started,
+    # since the view's date is later rewritten to 1ms before the crash)
     p1 = t.spawn_repl()
     p1.run("""
     set-config client-token fake-client-token
@@ -37,6 +40,7 @@ async def main(t: TestContext):
     add-account-extra-info attr:tier:gold
     start-view foo attr:section:main
     flush-work
+    sleep 10
     crash bad-sdk-usage
     """)
     await p1.join()
