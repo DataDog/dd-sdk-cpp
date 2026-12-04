@@ -40,11 +40,11 @@ class FakeMemoryInfoProvider final : public platform::IMemoryInfoProvider {
 TEST_CASE("MemoryReader", "[unit][rum][timeseries]") {
   MockClock clock;
   clock.FreezeAtMilliseconds(1'000'000);
-  const auto provider = std::make_shared<FakeMemoryInfoProvider>();
+  FakeMemoryInfoProvider provider;
   MemoryReader reader(clock, INTERVAL, provider);
 
   SECTION("M return the usage W the first sample is read") {
-    provider->usage = platform::MemoryUsage{4096, 1024};
+    provider.usage = platform::MemoryUsage{4096, 1024};
     const std::optional<DataPoint<platform::MemoryUsage>> point = reader.Read();
     REQUIRE(point.has_value());
     CHECK(point->value.footprint_bytes == 4096);
@@ -53,14 +53,14 @@ TEST_CASE("MemoryReader", "[unit][rum][timeseries]") {
   }
 
   SECTION("M pass a missing non-resident value through W the platform lacks it") {
-    provider->usage = platform::MemoryUsage{4096, std::nullopt};
+    provider.usage = platform::MemoryUsage{4096, std::nullopt};
     const std::optional<DataPoint<platform::MemoryUsage>> point = reader.Read();
     REQUIRE(point.has_value());
     CHECK_FALSE(point->value.non_resident_bytes.has_value());
   }
 
   SECTION("M return no value W the usage cannot be read") {
-    provider->usage.reset();
+    provider.usage.reset();
     CHECK_FALSE(reader.Read().has_value());
   }
 
@@ -71,9 +71,8 @@ TEST_CASE("MemoryReader", "[unit][rum][timeseries]") {
 
 TEST_CASE("MemoryReader with the platform provider", "[unit][rum][timeseries]") {
   MockClock clock;
-  MemoryReader reader(
-      clock, INTERVAL, std::make_shared<platform::MemoryInfoProvider>()
-  );
+  const platform::MemoryInfoProvider provider;
+  MemoryReader reader(clock, INTERVAL, provider);
   const std::optional<DataPoint<platform::MemoryUsage>> point = reader.Read();
   REQUIRE(point.has_value());
   CHECK(point->value.footprint_bytes > 0);

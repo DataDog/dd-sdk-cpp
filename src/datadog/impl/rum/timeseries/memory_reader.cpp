@@ -6,23 +6,14 @@
 
 #include "datadog/impl/rum/timeseries/memory_reader.hpp"
 
-#include <utility>
-
-#include "datadog/impl/types/assert.hpp"
-
 namespace datadog::impl {
 
 MemoryReader::MemoryReader(
     const platform::IClock& clock,
     Duration interval,
-    std::shared_ptr<const platform::IMemoryInfoProvider> memory_info_provider
+    const platform::IMemoryInfoProvider& memory_info_provider
 )
-    : DataPointsReader(clock, interval),
-      _memory_info_provider(std::move(memory_info_provider)) {
-  DATADOG_ASSERT(
-      _memory_info_provider != nullptr, "memory reader requires a memory info provider"
-  );
-}
+    : DataPointsReader(clock, interval), _memory_info_provider(&memory_info_provider) {}
 
 std::optional<platform::MemoryUsage> MemoryReader::ReadValue() {
   return _memory_info_provider->Usage();
