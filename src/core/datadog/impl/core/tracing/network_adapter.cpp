@@ -64,6 +64,7 @@ std::unique_ptr<ISampler> NetworkAdapter::GetSampler(
     const std::optional<SamplingDecisionProvider::SessionSnapshot>& session_snapshot
 ) {
   if (session_snapshot) {
+    // TODO(RUM-20697): Avoid creating a sampler every call.
     return std::make_unique<DeterministicSampler>(
         session_snapshot->sampler.CombineWith(_sample_rate)
     );

@@ -37,7 +37,7 @@ class NetworkAdapterState : public SamplingDecisionProvider {
   );
 
   void SetIsRunning(bool is_running);
-  void SetRumEnabled(bool rum_enabled);
+  void SetRumEnabled(bool rum_enabled) override;
   void SetTrackingConsent(TrackingConsent tracking_consent);
   void SetUserId(std::string_view user_id);
   void SetAccountId(std::string_view account_id);

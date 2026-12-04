@@ -526,10 +526,6 @@ bool Core::RegisterFeature(const std::shared_ptr<Feature>& impl) {
       std::move(upload_state)
   );
 
-  if (id == CreateFeatureId("RUMM")) {
-    _network_adapter_state->SetRumEnabled(true);
-  }
-
   _diagnostic_logger.Debug(
       "Feature registered",
       {{"feature", name}, {"feature_id", static_cast<int64_t>(id)}}
