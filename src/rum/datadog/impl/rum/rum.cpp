@@ -380,10 +380,13 @@ void Rum::StopResource(
     std::string_view key,
     RumResponseDetails response,
     const std::optional<RumErrorDetails>& error,
-    const Attribute& attributes
+    const Attribute& attributes,
+    const std::optional<ResourceTraceContext>& trace_context
 ) {
   DispatchAsync(
-      RumCommand::StopResource(GetBaseCommandParams(attributes), key, response, error)
+      RumCommand::StopResource(
+          GetBaseCommandParams(attributes), key, response, error, trace_context
+      )
   );
 }
 

@@ -455,6 +455,16 @@ DATADOG_API void dd_rum_stop_resource(
     dd_attribute_t* attributes
 );
 
+DATADOG_API void dd_rum_stop_resource_with_trace_context(
+    dd_rum_t* rum,
+    const char* key,
+    int32_t status_code,
+    int64_t size,
+    dd_rum_resource_type_t type,
+    dd_attribute_t* attributes,
+    const dd_resource_trace_context_t* trace_context
+);
+
 /**
  * Records that an HTTP request could not be completed due to an error (and therefore no
  * response was received), or that processing of the response failed due to an error.
@@ -484,6 +494,18 @@ DATADOG_API void dd_rum_stop_resource_with_error(
     bool is_network_error,
     int32_t status_code,
     dd_attribute_t* attributes
+);
+
+DATADOG_API void dd_rum_stop_resource_with_error_and_trace_context(
+    dd_rum_t* rum,
+    const char* key,
+    const char* error_message,
+    const char* error_type,
+    const char* error_stack_trace,
+    bool is_network_error,
+    int32_t status_code,
+    dd_attribute_t* attributes,
+    const dd_resource_trace_context_t* trace_context
 );
 
 // === RUM app-launch vitals ===

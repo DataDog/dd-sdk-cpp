@@ -68,8 +68,14 @@ TEST_CASE("Rum null safety", "[unit][rum][cpp-api]") {
           std::nullopt
       );
       rum->StopResource("foo", 200, 65535, RumResourceType::Document, attributes);
+      rum->StopResource(
+          "foo", 200, 65535, RumResourceType::Document, attributes, std::nullopt
+      );
       rum->StopResourceWithError(
           "foo", "Bad times", "RuntimeError", "", false, 0, attributes
+      );
+      rum->StopResourceWithError(
+          "foo", "Bad times", "RuntimeError", "", false, 0, attributes, std::nullopt
       );
 
       rum->StartOperation("checkout");
@@ -866,6 +872,118 @@ TEST_CASE("Rum resource trace context", "[unit][rum][cpp-api]") {
     REQUIRE_FALSE(dd.contains("rule_psr"));
   }
   REQUIRE(event["context"] == nlohmann::json{{"foo", 42}});
+}
+
+TEST_CASE("Rum stop resource trace context precedence", "[unit][rum][cpp-api]") {
+  const auto [provide_start, provide_stop, stop_parent] = GENERATE(
+      Catch::Generators::table<bool, bool, bool>({
+          {false, false, false},
+          {true, false, false},
+          {false, true, false},
+          {false, true, true},
+          {true, true, false},
+          {true, true, true},
+      })
+  );
+  const bool finish_with_error = GENERATE(false, true);
+  const std::string_view overrides = GENERATE("none", "start", "stop", "both");
+  CAPTURE(provide_start, provide_stop, stop_parent, finish_with_error, overrides);
+
+  auto test = CoreTestHarness::Init();
+  test.clock.FreezeAtMilliseconds(1700000000000);
+  auto core = CoreTestHarness::WrapForCpp(test);
+  auto rum = Rum::Register(core, RumConfig("a991ca10-4004-4004-4004-beefbeefbeef"));
+  REQUIRE(core->Start());
+  rum->StartView("view");
+
+  std::optional<ResourceTraceContext> start_context;
+  if (provide_start) {
+    start_context = ResourceTraceContext{
+        "00112233445566778899aabbccddeeff", "123456789", "987654321", 0.5
+    };
+  }
+  std::optional<ResourceTraceContext> stop_context;
+  if (provide_stop) {
+    stop_context = ResourceTraceContext{
+        "ffeeddccbbaa99887766554433221100",
+        "9876543210",
+        stop_parent ? std::optional<std::string>{"11223344"} : std::nullopt,
+        0.75
+    };
+  }
+
+  auto expected = nlohmann::json::object();
+  if (provide_stop) {
+    expected = {
+        {"trace_id", "ffeeddccbbaa99887766554433221100"},
+        {"span_id", "9876543210"},
+        {"rule_psr", 0.75}
+    };
+    if (stop_parent) expected["parent_span_id"] = "11223344";
+  } else if (provide_start) {
+    expected = {
+        {"trace_id", "00112233445566778899aabbccddeeff"},
+        {"span_id", "123456789"},
+        {"parent_span_id", "987654321"},
+        {"rule_psr", 0.5}
+    };
+  }
+
+  Attribute start_attributes = Attribute::Object();
+  start_attributes.SetObjectProperty("foo", Attribute::Int(42));
+  if (overrides == "start" || overrides == "both") {
+    start_attributes.SetObjectProperty("_dd.trace_id", Attribute::String("feedface"));
+    start_attributes.SetObjectProperty("_dd.parent_span_id", Attribute::String("111"));
+    expected["trace_id"] = "feedface";
+    expected["parent_span_id"] = "111";
+  }
+  rum->StartResource(
+      "resource",
+      RumResourceMethod::Get,
+      "https://example.com",
+      start_attributes,
+      start_context
+  );
+  start_context.reset();
+
+  Attribute stop_attributes;
+  if (overrides == "stop" || overrides == "both") {
+    stop_attributes = Attribute::Object();
+    stop_attributes.SetObjectProperty("_dd.trace_id", Attribute::String("abcdef"));
+    stop_attributes.SetObjectProperty("_dd.rule_psr", Attribute::Double(0.25));
+    expected["trace_id"] = "abcdef";
+    expected["rule_psr"] = 0.25;
+    if (overrides == "stop") {
+      stop_attributes.SetObjectProperty("_dd.span_id", Attribute::String("456"));
+      stop_attributes.SetObjectProperty("_dd.parent_span_id", Attribute::String("789"));
+      expected["span_id"] = "456";
+      expected["parent_span_id"] = "789";
+    }
+  }
+  if (finish_with_error) {
+    rum->StopResourceWithError(
+        "resource", "failed", "", "", true, 0, stop_attributes, stop_context
+    );
+  } else {
+    rum->StopResource(
+        "resource", 200, 10, RumResourceType::Fetch, stop_attributes, stop_context
+    );
+  }
+  stop_context.reset();
+  core->Stop();
+
+  const auto resources = filter_events(
+      finish_with_error ? "error" : "resource", MergeJsonArrays(test.client.requests)
+  );
+  REQUIRE(resources.size() == 1);
+  for (const auto* key : {"trace_id", "span_id", "parent_span_id", "rule_psr"}) {
+    if (expected.contains(key)) {
+      REQUIRE(resources[0]["_dd"][key] == expected[key]);
+    } else {
+      REQUIRE_FALSE(resources[0]["_dd"].contains(key));
+    }
+  }
+  REQUIRE(resources[0]["context"] == nlohmann::json{{"foo", 42}});
 }
 
 TEST_CASE("Rum events", "[unit][rum][cpp-api]") {

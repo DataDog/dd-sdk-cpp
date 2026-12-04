@@ -398,15 +398,8 @@ class Rum {
       std::string_view key,
       RumResourceMethod method,
       std::string_view url,
-      const Attribute& attributes = Attribute()
-  );
-
-  DATADOG_API void StartResource(
-      std::string_view key,
-      RumResourceMethod method,
-      std::string_view url,
-      const Attribute& attributes,
-      const std::optional<ResourceTraceContext>& trace_context
+      const Attribute& attributes = Attribute(),
+      const std::optional<ResourceTraceContext>& trace_context = std::nullopt
   );
 
   /**
@@ -431,7 +424,8 @@ class Rum {
       int32_t status_code = 0,
       int64_t size = -1,
       RumResourceType type = RumResourceType::Unknown,
-      const Attribute& attributes = Attribute()
+      const Attribute& attributes = Attribute(),
+      const std::optional<ResourceTraceContext>& trace_context = std::nullopt
   );
 
   /**
@@ -461,7 +455,8 @@ class Rum {
       std::string_view error_stack_trace = {},
       bool is_network_error = false,
       int32_t status_code = 0,
-      const Attribute& attributes = Attribute()
+      const Attribute& attributes = Attribute(),
+      const std::optional<ResourceTraceContext>& trace_context = std::nullopt
   );
 
   /**

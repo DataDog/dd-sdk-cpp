@@ -33,9 +33,12 @@ static void extract_resource_trace_attributes(
     const Attribute& start_attrs,
     const Attribute& stop_attrs,
     Attribute& context,
-    const std::optional<ResourceTraceContext>& trace_context,
+    const std::optional<ResourceTraceContext>& start_trace_context,
+    const std::optional<ResourceTraceContext>& stop_trace_context,
     Internal& dd
 ) {
+  const auto& trace_context =
+      stop_trace_context ? stop_trace_context : start_trace_context;
   if (trace_context) {
     dd.trace_id = trace_context->trace_id;
     dd.span_id = trace_context->span_id;
@@ -214,7 +217,12 @@ void RumResourceScope::SendResourceEvent(
   // so they land on ev._dd rather than in context.
   Attribute context = MergeAttributesForEventContext(base);
   extract_resource_trace_attributes(
-      _attributes, base.attributes, context, _trace_context, ev._dd
+      _attributes,
+      base.attributes,
+      context,
+      _trace_context,
+      payload.trace_context,
+      ev._dd
   );
   if (context.GetObjectPropertyCount() > 0) {
     ev.context.value = context;
@@ -294,7 +302,12 @@ void RumResourceScope::SendErrorEvent(
   // sets so they land on ev._dd rather than in context.
   Attribute context = MergeAttributesForEventContext(base);
   extract_resource_trace_attributes(
-      _attributes, base.attributes, context, _trace_context, ev._dd
+      _attributes,
+      base.attributes,
+      context,
+      _trace_context,
+      payload.trace_context,
+      ev._dd
   );
 
   // Extract a `_dd.error.source_type` override, if supplied alongside StartResource or
