@@ -7,6 +7,7 @@
 #pragma once
 
 #include <memory>
+#include <set>
 #include <vector>
 
 #include "datadog/impl/core/platform/clock.hpp"
@@ -20,7 +21,7 @@
 namespace datadog::impl {
 
 /**
- * Creates the pipelines for the timeseries enabled in a TimeseriesConfig.
+ * Creates the pipelines for the enabled timeseries types.
  */
 class PipelineFactory final {
  public:
@@ -30,7 +31,8 @@ class PipelineFactory final {
    * the pipelines it creates.
    */
   PipelineFactory(
-      TimeseriesConfig config,
+      std::set<TimeseriesType> types,
+      InternalTimeseriesConfiguration internal_config,
       const platform::IClock& clock,
       const platform::ICpuInfoProvider& cpu_info_provider,
       const platform::IMemoryInfoProvider& memory_info_provider,
@@ -40,9 +42,9 @@ class PipelineFactory final {
   );
 
   /**
-   * Returns one pipeline per type in `config.types`, all bound to `session`: every
-   * event they write carries that session. Returns an empty vector if
-   * `session.session_id` is UUID::Zero (no session to attach the data to).
+   * Returns one pipeline per type in `types`, all bound to `session`: every event
+   * they write carries that session. Returns an empty vector if `session.session_id`
+   * is UUID::Zero (no session to attach the data to).
    *
    * Logs nothing: the collector calls it while holding its lock, and the application's
    * diagnostic handler may call back into the SDK.
@@ -59,7 +61,8 @@ class PipelineFactory final {
       const TimeseriesBoundSession& session
   ) const;
 
-  TimeseriesConfig _config;
+  std::set<TimeseriesType> _types;
+  InternalTimeseriesConfiguration _internal_config;
   const platform::IClock* _clock;
   const platform::ICpuInfoProvider* _cpu_info_provider;
   const platform::IMemoryInfoProvider* _memory_info_provider;
