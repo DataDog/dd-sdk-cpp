@@ -368,7 +368,7 @@ TEST_CASE("Pipeline edge cases", "[unit][rum][timeseries]") {
 
     auto make = [&](std::shared_ptr<FactoryState> state) {
       return Pipeline<int64_t>::Create(
-          BoundSession(),
+          SessionState(),
           std::make_unique<FakeReader>(clock),
           std::make_unique<FakeFactory>(std::move(state)),
           Buffer<int64_t>(3),

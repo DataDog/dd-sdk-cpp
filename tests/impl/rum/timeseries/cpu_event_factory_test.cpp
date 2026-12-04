@@ -46,7 +46,7 @@ nlohmann::json EncodeToJson(
 
 TEST_CASE("CpuEventFactory", "[unit][rum][timeseries]") {
   CpuEventFactory factory;
-  TimeseriesBoundSession session = BoundSession();
+  TimeseriesBoundSession session = SessionState();
   const std::vector<DataPoint<double>> points{
       {At(1761829844000000001), 12.5},
       {At(1761829845000000002), 0.0},

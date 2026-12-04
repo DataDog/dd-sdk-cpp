@@ -57,9 +57,9 @@ class IPipeline {
   virtual void Execute() = 0;
 
   /**
-   * Posts whatever is buffered to the context thread for writing. Called at session
-   * end, after the scheduled task is cancelled; a point read by an Execute() still in
-   * progress lands in the buffer afterwards.
+   * Any thread. Posts whatever is buffered to the context thread for writing. Called
+   * when collection stops, after the scheduled task is cancelled; a point read by an
+   * Execute() still in progress lands in the buffer afterwards.
    */
   virtual void Flush() = 0;
 

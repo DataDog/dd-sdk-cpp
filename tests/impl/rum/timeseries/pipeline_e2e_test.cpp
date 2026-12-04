@@ -60,7 +60,7 @@ struct E2E final {
     reader = fake_reader.get();
     reader->limit = limit;
     pipeline = Pipeline<int64_t>::Create(
-        BoundSession(),
+        SessionState(),
         std::move(fake_reader),
         std::make_unique<FakeFactory>(factory_state),
         Buffer<int64_t>(buffer_size),
@@ -193,7 +193,7 @@ TEST_CASE("Pipeline end-to-end", "[unit][rum][timeseries][thread-safety]") {
     FakeReader* reader = fake_reader.get();
     reader->limit = LIMIT;
     auto pipeline = Pipeline<int64_t>::Create(
-        BoundSession(),
+        SessionState(),
         std::move(fake_reader),
         std::make_unique<FakeFactory>(factory_state),
         Buffer<int64_t>(3),
