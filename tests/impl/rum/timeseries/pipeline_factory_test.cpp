@@ -54,7 +54,7 @@ class FixedMemory final : public platform::IMemoryInfoProvider {
 PipelineFactory MakeFactory(
     TimeseriesConfig config,
     DiagnosticMessageBuffer& diagnostics,
-    RunOnContextThread run_on_context_thread = [](ContextThreadFunc) {}
+    RunOnContextThread run_on_context_thread = [](ContextThreadFunc) { return true; }
 ) {
   static MockClock clock;
   return PipelineFactory(
@@ -130,6 +130,7 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
     const PipelineFactory factory =
         MakeFactory(config, diagnostics, [&posted](ContextThreadFunc func) {
           posted.push_back(std::move(func));
+          return true;
         });
     const std::vector<std::shared_ptr<IPipeline>> pipelines =
         factory.Create(BoundSession());
@@ -183,6 +184,7 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
     const PipelineFactory factory =
         MakeFactory(config, diagnostics, [&posted](ContextThreadFunc func) {
           posted.push_back(std::move(func));
+          return true;
         });
     const std::vector<std::shared_ptr<IPipeline>> pipelines =
         factory.Create(BoundSession());

@@ -106,6 +106,16 @@ class Feature : public std::enable_shared_from_this<Feature> {
   virtual FeatureStorageConfig GetStorageConfig() const { return {}; }
 
   void OnCoreStarted(FeatureScope&& feature_scope);
+
+  /**
+   * Called by the Core from the main thread when the SDK begins shutting down, before
+   * the context queue stops accepting work: _scope is still valid, and functions passed
+   * to _scope->ExecuteOnContextThread() still run. Lets a feature write any data it
+   * still buffers. OnCoreStopping() is called later, once the context thread has
+   * exited.
+   */
+  virtual void OnBeforeCoreStop() {}
+
   void OnCoreStopping();
 
  protected:

@@ -363,6 +363,7 @@ TEST_CASE("Pipeline edge cases", "[unit][rum][timeseries]") {
     const CoreContext ctx = ContextWithSession(SomeSession());
     const RunOnContextThread run_on_context_thread = [&](ContextThreadFunc func) {
       func(ctx, writer, [](FeatureMessage) { return true; });
+      return true;
     };
 
     auto make = [&](std::shared_ptr<FactoryState> state) {

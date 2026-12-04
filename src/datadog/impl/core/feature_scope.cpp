@@ -83,20 +83,20 @@ void FeatureScope::UpdateContext(const std::function<void(CoreContext&)>& callba
   });
 }
 
-void FeatureScope::ExecuteOnContextThread(const ContextThreadFunc& func) {
+bool FeatureScope::ExecuteOnContextThread(const ContextThreadFunc& func) {
   if (_mode == FeatureScope::ExecutionMode::Synchronous) {
     // Testing mode: execute synchronously on calling thread
     DATADOG_ASSERT(_context_provider, "FeatureScope has no _context_provider");
     const CoreContext context = _context_provider->Get();
     func(context, _event_generated_func, _message_produced_func);
-    return;
+    return true;
   }
 
   // Production mode: queue for async execution on context thread
   DATADOG_ASSERT(
       _context_queue != nullptr, "context_queue is null in OnContextThread mode"
   );
-  _context_queue->Push([this, func]() {
+  return _context_queue->Push([this, func]() {
     DATADOG_ASSERT(_context_provider, "FeatureScope has no _context_provider");
     const CoreContext context = _context_provider->Get();
     func(context, _event_generated_func, _message_produced_func);

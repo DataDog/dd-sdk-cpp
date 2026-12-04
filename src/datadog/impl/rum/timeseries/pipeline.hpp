@@ -32,8 +32,9 @@ namespace datadog::impl {
 
 /**
  * Schedules a function for execution on the context thread. Callable from any thread.
+ * Returns false if the function was rejected, e.g. because the SDK is stopping.
  */
-using RunOnContextThread = std::function<void(ContextThreadFunc)>;
+using RunOnContextThread = std::function<bool(ContextThreadFunc)>;
 
 /**
  * Type-erased view of a Pipeline, so pipelines of different value types can be owned
@@ -169,11 +170,16 @@ class Pipeline final : public IPipeline,
     if (data_points.empty()) {
       return;
     }
-    _run_on_context_thread(
+    const bool posted = _run_on_context_thread(
         [self = this->shared_from_this(), data_points = std::move(data_points)](
             const CoreContext& ctx, const EventWriter& writer, const MessagePublisher&
         ) { self->Write(ctx, writer, data_points); }
     );
+    if (!posted) {
+      _logger.Error(
+          "Failed to post timeseries event to the context thread; dropping batch"
+      );
+    }
   }
 
   // Context thread only

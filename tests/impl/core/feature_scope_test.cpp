@@ -372,4 +372,51 @@ TEST_CASE("FeatureScope", "[unit][core]") {
       REQUIRE(feature.events[i] == i);
     }
   }
+
+  SECTION("M return true W function is accepted by a running queue") {
+    FeatureState feature;
+    FeatureScope scope = feature.CreateScope(context_provider, context_queue);
+
+    CHECK(scope.ExecuteOnContextThread(
+        [](const CoreContext&, const EventWriter&, const MessagePublisher&) {}
+    ));
+
+    stop_context_thread();
+  }
+
+  SECTION("M return false and drop the function W queue is stopped") {
+    FeatureState feature;
+    FeatureScope scope = feature.CreateScope(context_provider, context_queue);
+    stop_context_thread();
+
+    bool ran = false;
+    CHECK_FALSE(scope.ExecuteOnContextThread(
+        [&ran](const CoreContext&, const EventWriter&, const MessagePublisher&) {
+          ran = true;
+        }
+    ));
+    CHECK_FALSE(ran);
+  }
+
+  SECTION("M return true and run immediately W synchronous test mode") {
+    FeatureState feature;
+    FeatureScope scope = FeatureScope::CreateForTesting(
+        context_provider,
+        [&feature](Block event, Block event_metadata, bool bypass_tracking_consent) {
+          return feature.HandleEvent(event, event_metadata, bypass_tracking_consent);
+        },
+        [](FeatureMessage) { return true; },
+        diagnostic_logger
+    );
+
+    bool executed = false;
+    CHECK(scope.ExecuteOnContextThread(
+        [&executed](const CoreContext&, const EventWriter&, const MessagePublisher&) {
+          executed = true;
+        }
+    ));
+    CHECK(executed);
+
+    stop_context_thread();
+  }
 }

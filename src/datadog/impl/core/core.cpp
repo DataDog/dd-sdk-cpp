@@ -632,6 +632,16 @@ void Core::Stop() {
       "_upload_thread is non-joinable on Stop"
   );
 
+  // Give each feature a chance to flush data it still buffers. This must happen before
+  // the context queue stops: once it does, functions posted via
+  // FeatureScope::ExecuteOnContextThread() are rejected, and Feature::Stop() (called
+  // after the context thread exits) can no longer write events. Work posted here is
+  // drained by the context thread before it exits. Features and their scopes are valid:
+  // they are only torn down in OnCoreStopping() below.
+  for (const auto& feature : _features) {
+    feature.impl->OnBeforeCoreStop();
+  }
+
   // Stop the context queue, then block until the context thread drains the queue and
   // exits. This ensures all pending feature work completes before we stop the storage
   // thread or tear down feature state.

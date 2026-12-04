@@ -65,7 +65,7 @@ struct E2E final {
         std::make_unique<FakeFactory>(factory_state),
         Buffer<int64_t>(buffer_size),
         std::make_shared<CollectedTimeseriesSessionRegistry>(),
-        [this](ContextThreadFunc func) { scope.ExecuteOnContextThread(func); },
+        [this](ContextThreadFunc func) { return scope.ExecuteOnContextThread(func); },
         diagnostics.CreateTestLogger()
     );
   }
@@ -198,7 +198,7 @@ TEST_CASE("Pipeline end-to-end", "[unit][rum][timeseries][thread-safety]") {
         std::make_unique<FakeFactory>(factory_state),
         Buffer<int64_t>(3),
         std::make_shared<CollectedTimeseriesSessionRegistry>(),
-        [&scope](ContextThreadFunc func) { scope.ExecuteOnContextThread(func); },
+        [&scope](ContextThreadFunc func) { return scope.ExecuteOnContextThread(func); },
         diagnostics.CreateTestLogger()
     );
 
