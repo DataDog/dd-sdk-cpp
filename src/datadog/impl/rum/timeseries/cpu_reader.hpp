@@ -9,7 +9,6 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
-#include <memory>
 #include <optional>
 
 #include "datadog/timestamp.hpp"
@@ -46,14 +45,14 @@ class CpuReader final : public DataPointsReader<double> {
    * @param clock Stamps the sampled values; must outlive the reader.
    * @param interval How often the value is sampled; must be positive. Also bounds the
    *  time between two samples that still produce a value.
-   * @param cpu_info_provider Reads the CPU counters of the process; must be set.
-   * Shared, so it lives as long as the readers using it.
+   * @param cpu_info_provider Reads the CPU counters of the process; must outlive the
+   *  reader.
    * @param steady_now Measures the time between samples; must be set.
    */
   CpuReader(
       const platform::IClock& clock,
       Duration interval,
-      std::shared_ptr<const platform::ICpuInfoProvider> cpu_info_provider,
+      const platform::ICpuInfoProvider& cpu_info_provider,
       SteadyNow steady_now = std::chrono::steady_clock::now
   );
 
@@ -66,7 +65,7 @@ class CpuReader final : public DataPointsReader<double> {
     Duration cpu_time;
   };
 
-  const std::shared_ptr<const platform::ICpuInfoProvider> _cpu_info_provider;
+  const platform::ICpuInfoProvider* const _cpu_info_provider;
   const SteadyNow _steady_now;
   std::optional<Baseline> _baseline;
 };

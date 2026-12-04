@@ -17,15 +17,12 @@ namespace datadog::impl {
 CpuReader::CpuReader(
     const platform::IClock& clock,
     Duration interval,
-    std::shared_ptr<const platform::ICpuInfoProvider> cpu_info_provider,
+    const platform::ICpuInfoProvider& cpu_info_provider,
     SteadyNow steady_now
 )
     : DataPointsReader(clock, interval),
-      _cpu_info_provider(std::move(cpu_info_provider)),
+      _cpu_info_provider(&cpu_info_provider),
       _steady_now(std::move(steady_now)) {
-  DATADOG_ASSERT(
-      _cpu_info_provider != nullptr, "CPU reader requires a CPU info provider"
-  );
   DATADOG_ASSERT(_steady_now != nullptr, "CPU reader requires a steady clock");
 }
 
