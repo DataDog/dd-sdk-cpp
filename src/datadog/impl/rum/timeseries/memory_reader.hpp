@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <memory>
 #include <optional>
 
 #include "datadog/timestamp.hpp"
@@ -26,20 +25,20 @@ class MemoryReader final : public DataPointsReader<platform::MemoryUsage> {
   /**
    * @param clock Stamps the sampled values; must outlive the reader.
    * @param interval How often the value is sampled; must be positive.
-   * @param memory_info_provider Reads the memory counters of the process; must be
-   *  set. Shared, so it lives as long as the readers using it.
+   * @param memory_info_provider Reads the memory counters of the process; must
+   *  outlive the reader.
    */
   MemoryReader(
       const platform::IClock& clock,
       Duration interval,
-      std::shared_ptr<const platform::IMemoryInfoProvider> memory_info_provider
+      const platform::IMemoryInfoProvider& memory_info_provider
   );
 
  protected:
   std::optional<platform::MemoryUsage> ReadValue() override;
 
  private:
-  const std::shared_ptr<const platform::IMemoryInfoProvider> _memory_info_provider;
+  const platform::IMemoryInfoProvider* const _memory_info_provider;
 };
 
 }  // namespace datadog::impl

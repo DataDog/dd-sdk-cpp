@@ -13,34 +13,25 @@
 #include "datadog/impl/rum/timeseries/cpu_reader.hpp"
 #include "datadog/impl/rum/timeseries/memory_event_factory.hpp"
 #include "datadog/impl/rum/timeseries/memory_reader.hpp"
-#include "datadog/impl/types/assert.hpp"
 
 namespace datadog::impl {
 
 PipelineFactory::PipelineFactory(
     TimeseriesConfig config,
     const platform::IClock& clock,
-    std::shared_ptr<const platform::ICpuInfoProvider> cpu_info_provider,
-    std::shared_ptr<const platform::IMemoryInfoProvider> memory_info_provider,
+    const platform::ICpuInfoProvider& cpu_info_provider,
+    const platform::IMemoryInfoProvider& memory_info_provider,
     std::shared_ptr<CollectedTimeseriesSessionRegistry> collected_sessions_registry,
     RunOnContextThread run_on_context_thread,
     DiagnosticLogger logger
 )
     : _config(std::move(config)),
       _clock(&clock),
-      _cpu_info_provider(std::move(cpu_info_provider)),
-      _memory_info_provider(std::move(memory_info_provider)),
+      _cpu_info_provider(&cpu_info_provider),
+      _memory_info_provider(&memory_info_provider),
       _collected_sessions_registry(std::move(collected_sessions_registry)),
       _run_on_context_thread(std::move(run_on_context_thread)),
-      _logger(std::move(logger)) {
-  DATADOG_ASSERT(
-      _cpu_info_provider != nullptr, "pipeline factory requires a CPU info provider"
-  );
-  DATADOG_ASSERT(
-      _memory_info_provider != nullptr,
-      "pipeline factory requires a memory info provider"
-  );
-}
+      _logger(std::move(logger)) {}
 
 std::vector<std::shared_ptr<IPipeline>> PipelineFactory::Create(
     const TimeseriesBoundSession& session
@@ -80,7 +71,7 @@ std::shared_ptr<IPipeline> PipelineFactory::CreateCpuPipeline(
   return Pipeline<double>::Create(
       session,
       std::make_unique<CpuReader>(
-          *_clock, _config.sampling_interval, _cpu_info_provider
+          *_clock, _config.sampling_interval, *_cpu_info_provider
       ),
       std::make_unique<CpuEventFactory>(),
       Buffer<double>(_config.buffer_size),
@@ -96,7 +87,7 @@ std::shared_ptr<IPipeline> PipelineFactory::CreateMemoryPipeline(
   return Pipeline<platform::MemoryUsage>::Create(
       session,
       std::make_unique<MemoryReader>(
-          *_clock, _config.sampling_interval, _memory_info_provider
+          *_clock, _config.sampling_interval, *_memory_info_provider
       ),
       std::make_unique<MemoryEventFactory>(),
       Buffer<platform::MemoryUsage>(_config.buffer_size),
