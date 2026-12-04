@@ -108,16 +108,27 @@ static void* finish_alloc(void* raw, size_t prefix_size, size_t size) noexcept {
   return user;
 }
 
+// Reports a failed allocation the way the caller's form of operator new requires:
+// nothrow forms return null, and the others throw
+static void* fail_alloc(bool nothrow) {
+  if (nothrow) {
+    return nullptr;
+  }
+  throw std::bad_alloc();
+}
+
 static void* counted_alloc(size_t size, bool nothrow) {
   const size_t prefix_size = prefix_size_for(0);
+
+  // Adding the prefix would overflow, so no allocation can hold the request
+  if (size > SIZE_MAX - prefix_size) {
+    return fail_alloc(nothrow);
+  }
   void* raw = std::malloc(prefix_size + size);
 
-  // Allocation failed; report it the way the caller's form of operator new requires
+  // Allocation failed; report it to the caller
   if (raw == nullptr) {
-    if (nothrow) {
-      return nullptr;
-    }
-    throw std::bad_alloc();
+    return fail_alloc(nothrow);
   }
   return finish_alloc(raw, prefix_size, size);
 }
@@ -125,6 +136,11 @@ static void* counted_alloc(size_t size, bool nothrow) {
 static void* counted_aligned_alloc(size_t size, std::align_val_t align, bool nothrow) {
   const auto alignment = static_cast<size_t>(align);
   const size_t prefix_size = prefix_size_for(alignment);
+
+  // Adding the prefix would overflow, so no allocation can hold the request
+  if (size > SIZE_MAX - prefix_size) {
+    return fail_alloc(nothrow);
+  }
   const size_t request_size = prefix_size + size;
 #ifdef _MSC_VER
   // MSVC's CRT has no aligned_alloc, and its _aligned_malloc must be paired with
@@ -139,12 +155,9 @@ static void* counted_aligned_alloc(size_t size, std::align_val_t align, bool not
   }
 #endif
 
-  // Allocation failed; report it the way the caller's form of operator new requires
+  // Allocation failed; report it to the caller
   if (raw == nullptr) {
-    if (nothrow) {
-      return nullptr;
-    }
-    throw std::bad_alloc();
+    return fail_alloc(nothrow);
   }
   return finish_alloc(raw, prefix_size, size);
 }
