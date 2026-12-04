@@ -9,12 +9,14 @@
 #include <cinttypes>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "datadog/api.hpp"
 #include "datadog/attribute.hpp"
 #include "datadog/core.hpp"
+#include "datadog/network_instrumentation.hpp"
 #include "datadog/timestamp.hpp"
 #include "datadog/uuid.hpp"
 
@@ -397,6 +399,14 @@ class Rum {
       RumResourceMethod method,
       std::string_view url,
       const Attribute& attributes = Attribute()
+  );
+
+  DATADOG_API void StartResource(
+      std::string_view key,
+      RumResourceMethod method,
+      std::string_view url,
+      const Attribute& attributes,
+      const std::optional<ResourceTraceContext>& trace_context
   );
 
   /**

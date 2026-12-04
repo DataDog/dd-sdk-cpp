@@ -218,6 +218,16 @@ void Rum::StartResource(
     std::string_view url,
     const Attribute& attributes
 ) {
+  StartResource(key, method, url, attributes, std::nullopt);
+}
+
+void Rum::StartResource(
+    std::string_view key,
+    RumResourceMethod method,
+    std::string_view url,
+    const Attribute& attributes,
+    const std::optional<ResourceTraceContext>& trace_context
+) {
   // Require a non-empty resource key and URL
   if (key.empty()) {
     impl::DiagnosticLogger{_diagnostic_handler, _diagnostic_threshold}.Warning(
@@ -234,7 +244,9 @@ void Rum::StartResource(
   }
 
   if (_impl) {
-    _impl->StartResource(key, impl::RumRequestDetails{method, url}, attributes);
+    _impl->StartResource(
+        key, impl::RumRequestDetails{method, url}, attributes, trace_context
+    );
   }
 }
 

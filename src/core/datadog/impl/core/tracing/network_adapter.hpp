@@ -12,7 +12,6 @@
 #include <string_view>
 #include <vector>
 
-#include "datadog/attribute.hpp"
 #include "datadog/network_instrumentation.hpp"
 
 #include "datadog/impl/core/tracing/network_adapter_state.hpp"
@@ -25,10 +24,7 @@ namespace datadog::impl {
 
 class NetworkAdapter {
  public:
-  struct NetworkInstrumentation {
-    std::vector<HttpHeader> headers;
-    std::optional<Attribute> attributes;
-  };
+  using NetworkInstrumentation = datadog::NetworkInstrumentation;
 
   NetworkAdapter(
       TraceInjectionPolicy policy,

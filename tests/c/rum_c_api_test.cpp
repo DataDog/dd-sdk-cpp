@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <cstring>
 #include <functional>
 #include <optional>
@@ -60,6 +61,14 @@ TEST_CASE("dd_rum null safety", "[unit][rum][c-api]") {
 
     dd_rum_start_resource(
         nullptr, "foo", DD_RUM_RESOURCE_METHOD_GET, "http://localhost:8080", &obj
+    );
+    dd_rum_start_resource_with_trace_context(
+        nullptr,
+        "foo",
+        DD_RUM_RESOURCE_METHOD_GET,
+        "http://localhost:8080",
+        &obj,
+        nullptr
     );
     dd_rum_stop_resource(
         nullptr, "foo", 200, 65535, DD_RUM_RESOURCE_TYPE_DOCUMENT, &obj
@@ -1106,6 +1115,106 @@ static nlohmann::json filter_events(std::string_view type, const nlohmann::json&
       }
   );
   return result;
+}
+
+TEST_CASE("dd_rum resource trace context", "[unit][rum][c-api]") {
+  const bool provide_context = GENERATE(false, true);
+  const bool provide_parent = GENERATE(false, true);
+  const bool finish_with_error = GENERATE(false, true);
+  bool override_on_stop = false;
+  SECTION("M preserve typed context W resource is stopped") {}
+  SECTION("M prefer stop attributes W they override typed context") {
+    override_on_stop = true;
+  }
+
+  auto test = CoreTestHarness::Init();
+  test.clock.FreezeAtMilliseconds(1700000000000);
+  dd_core_t* core = CoreTestHarness::WrapForC(test);
+  dd_rum_config_t* config =
+      dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
+  dd_rum_t* rum = dd_rum_init(core, config);
+  dd_rum_config_destroy(config);
+  REQUIRE(dd_core_start(core));
+  dd_rum_start_view(rum, "view", "", nullptr);
+
+  std::string trace_id = "00112233445566778899aabbccddeeff";
+  std::string span_id = "123456789";
+  std::string parent_span_id = "987654321";
+  dd_resource_trace_context_t trace_context{
+      trace_id.c_str(),
+      span_id.c_str(),
+      provide_parent ? parent_span_id.c_str() : nullptr,
+      0.5
+  };
+  dd_attribute_t attributes = dd_attribute_object(1);
+  dd_attribute_t value = dd_attribute_int(42);
+  dd_attribute_object_property_set(&attributes, "foo", &value);
+  dd_rum_start_resource_with_trace_context(
+      rum,
+      "resource",
+      DD_RUM_RESOURCE_METHOD_GET,
+      "https://example.com",
+      &attributes,
+      provide_context ? &trace_context : nullptr
+  );
+  dd_attribute_free(&value);
+  dd_attribute_free(&attributes);
+  trace_id.assign(trace_id.size(), 'x');
+  span_id.assign(span_id.size(), 'x');
+  parent_span_id.assign(parent_span_id.size(), 'x');
+
+  dd_attribute_t stop_attributes = dd_attribute_null();
+  if (override_on_stop) {
+    stop_attributes = dd_attribute_object(4);
+    value = dd_attribute_string("abcdef");
+    dd_attribute_object_property_set(&stop_attributes, "_dd.trace_id", &value);
+    dd_attribute_set_string(&value, "456");
+    dd_attribute_object_property_set(&stop_attributes, "_dd.span_id", &value);
+    dd_attribute_set_string(&value, "789");
+    dd_attribute_object_property_set(&stop_attributes, "_dd.parent_span_id", &value);
+    dd_attribute_set_double(&value, 0.25);
+    dd_attribute_object_property_set(&stop_attributes, "_dd.rule_psr", &value);
+    dd_attribute_free(&value);
+  }
+  if (finish_with_error) {
+    dd_rum_stop_resource_with_error(
+        rum, "resource", "failed", "", "", true, 0, &stop_attributes
+    );
+  } else {
+    dd_rum_stop_resource(
+        rum, "resource", 200, 10, DD_RUM_RESOURCE_TYPE_FETCH, &stop_attributes
+    );
+  }
+  dd_attribute_free(&stop_attributes);
+  dd_core_stop(core);
+  const auto events = MergeJsonArrays(test.client.requests);
+  dd_rum_destroy(rum);
+  dd_core_destroy(core);
+
+  const auto resources =
+      filter_events(finish_with_error ? "error" : "resource", events);
+  REQUIRE(resources.size() == 1);
+  const auto& event = resources[0];
+  const auto& dd = event["_dd"];
+  if (override_on_stop || provide_context) {
+    REQUIRE(
+        dd["trace_id"] ==
+        (override_on_stop ? "abcdef" : "00112233445566778899aabbccddeeff")
+    );
+    REQUIRE(dd["span_id"] == (override_on_stop ? "456" : "123456789"));
+    REQUIRE(dd["rule_psr"] == (override_on_stop ? 0.25 : 0.5));
+    if (override_on_stop || provide_parent) {
+      REQUIRE(dd["parent_span_id"] == (override_on_stop ? "789" : "987654321"));
+    } else {
+      REQUIRE_FALSE(dd.contains("parent_span_id"));
+    }
+  } else {
+    REQUIRE_FALSE(dd.contains("trace_id"));
+    REQUIRE_FALSE(dd.contains("span_id"));
+    REQUIRE_FALSE(dd.contains("parent_span_id"));
+    REQUIRE_FALSE(dd.contains("rule_psr"));
+  }
+  REQUIRE(event["context"] == nlohmann::json{{"foo", 42}});
 }
 
 TEST_CASE("dd_rum events", "[unit][rum][c-api]") {

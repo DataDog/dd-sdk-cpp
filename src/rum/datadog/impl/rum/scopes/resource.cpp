@@ -33,8 +33,18 @@ static void extract_resource_trace_attributes(
     const Attribute& start_attrs,
     const Attribute& stop_attrs,
     Attribute& context,
+    const std::optional<ResourceTraceContext>& trace_context,
     Internal& dd
 ) {
+  if (trace_context) {
+    dd.trace_id = trace_context->trace_id;
+    dd.span_id = trace_context->span_id;
+    if (trace_context->parent_span_id) {
+      dd.parent_span_id = *trace_context->parent_span_id;
+    }
+    dd.rule_psr = static_cast<float>(trace_context->rule_psr);
+  }
+
   auto extract_string = [&](std::string_view key, OmitIfEmpty<std::string>& field) {
     if (start_attrs.FindObjectProperty(key) < 0 &&
         stop_attrs.FindObjectProperty(key) < 0) {
@@ -69,7 +79,8 @@ RumResourceScope::RumResourceScope(
     RumResourceMethod method,
     std::string_view url,
     Timestamp start_time,
-    const Attribute& attributes
+    const Attribute& attributes,
+    const std::optional<ResourceTraceContext>& trace_context
 )
     : _deps(deps),
       _parent(parent),
@@ -78,7 +89,8 @@ RumResourceScope::RumResourceScope(
       _method(method),
       _url(url),
       _started_at(start_time),
-      _attributes(attributes) {
+      _attributes(attributes),
+      _trace_context(trace_context) {
   // Cache the ID of the active action, if any action scope is currently open. This
   // allows us to correlate any RUM resource/error events that we produce with the
   // action, even in the case of a StopResource command that clears the active action
@@ -201,7 +213,9 @@ void RumResourceScope::SendResourceEvent(
   // any cross-platform tracing attributes that originated from the per-resource sets
   // so they land on ev._dd rather than in context.
   Attribute context = MergeAttributesForEventContext(base);
-  extract_resource_trace_attributes(_attributes, base.attributes, context, ev._dd);
+  extract_resource_trace_attributes(
+      _attributes, base.attributes, context, _trace_context, ev._dd
+  );
   if (context.GetObjectPropertyCount() > 0) {
     ev.context.value = context;
   }
@@ -279,7 +293,9 @@ void RumResourceScope::SendErrorEvent(
   // extract any cross-platform tracing attributes that originated from the per-resource
   // sets so they land on ev._dd rather than in context.
   Attribute context = MergeAttributesForEventContext(base);
-  extract_resource_trace_attributes(_attributes, base.attributes, context, ev._dd);
+  extract_resource_trace_attributes(
+      _attributes, base.attributes, context, _trace_context, ev._dd
+  );
 
   // Extract a `_dd.error.source_type` override, if supplied alongside StartResource or
   // StopResourceWithError, and strip it from the attributes that end up in 'context'

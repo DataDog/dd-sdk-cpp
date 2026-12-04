@@ -5,6 +5,7 @@
 // Copyright 2025-Present Datadog, Inc.
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <functional>
 #include <nlohmann/json.hpp>
 #include <string_view>
@@ -58,6 +59,13 @@ TEST_CASE("Rum null safety", "[unit][rum][cpp-api]") {
 
       rum->StartResource(
           "foo", RumResourceMethod::Get, "http://localhost:8080", attributes
+      );
+      rum->StartResource(
+          "foo",
+          RumResourceMethod::Get,
+          "http://localhost:8080",
+          attributes,
+          std::nullopt
       );
       rum->StopResource("foo", 200, 65535, RumResourceType::Document, attributes);
       rum->StopResourceWithError(
@@ -779,6 +787,85 @@ static nlohmann::json filter_events(std::string_view type, const nlohmann::json&
       }
   );
   return result;
+}
+
+TEST_CASE("Rum resource trace context", "[unit][rum][cpp-api]") {
+  const bool provide_context = GENERATE(false, true);
+  const bool provide_parent = GENERATE(false, true);
+  const bool finish_with_error = GENERATE(false, true);
+  bool override_on_stop = false;
+  SECTION("M preserve typed context W resource is stopped") {}
+  SECTION("M prefer stop attributes W they override typed context") {
+    override_on_stop = true;
+  }
+
+  auto test = CoreTestHarness::Init();
+  test.clock.FreezeAtMilliseconds(1700000000000);
+  auto core = CoreTestHarness::WrapForCpp(test);
+  auto rum = Rum::Register(core, RumConfig("a991ca10-4004-4004-4004-beefbeefbeef"));
+  REQUIRE(core->Start());
+  rum->StartView("view");
+
+  std::optional<ResourceTraceContext> trace_context;
+  if (provide_context) {
+    trace_context = ResourceTraceContext{
+        "00112233445566778899aabbccddeeff",
+        "123456789",
+        provide_parent ? std::optional<std::string>{"987654321"} : std::nullopt,
+        0.5
+    };
+  }
+  Attribute attributes = Attribute::Object();
+  attributes.SetObjectProperty("foo", Attribute::Int(42));
+  rum->StartResource(
+      "resource",
+      RumResourceMethod::Get,
+      "https://example.com",
+      attributes,
+      trace_context
+  );
+  trace_context.reset();
+
+  Attribute stop_attributes;
+  if (override_on_stop) {
+    stop_attributes = Attribute::Object();
+    stop_attributes.SetObjectProperty("_dd.trace_id", Attribute::String("abcdef"));
+    stop_attributes.SetObjectProperty("_dd.span_id", Attribute::String("456"));
+    stop_attributes.SetObjectProperty("_dd.parent_span_id", Attribute::String("789"));
+    stop_attributes.SetObjectProperty("_dd.rule_psr", Attribute::Double(0.25));
+  }
+  if (finish_with_error) {
+    rum->StopResourceWithError("resource", "failed", "", "", true, 0, stop_attributes);
+  } else {
+    rum->StopResource("resource", 200, 10, RumResourceType::Fetch, stop_attributes);
+  }
+  core->Stop();
+
+  const auto events = MergeJsonArrays(test.client.requests);
+  const auto resources =
+      filter_events(finish_with_error ? "error" : "resource", events);
+  REQUIRE(resources.size() == 1);
+  const auto& event = resources[0];
+  const auto& dd = event["_dd"];
+  if (override_on_stop || provide_context) {
+    REQUIRE(
+        dd["trace_id"] ==
+        (override_on_stop ? "abcdef" : "00112233445566778899aabbccddeeff")
+    );
+    REQUIRE(dd["span_id"] == (override_on_stop ? "456" : "123456789"));
+    REQUIRE(dd["rule_psr"] == (override_on_stop ? 0.25 : 0.5));
+    if (override_on_stop || provide_parent) {
+      REQUIRE(dd["parent_span_id"] == (override_on_stop ? "789" : "987654321"));
+    } else {
+      REQUIRE_FALSE(dd.contains("parent_span_id"));
+    }
+  } else {
+    REQUIRE_FALSE(dd.contains("trace_id"));
+    REQUIRE_FALSE(dd.contains("span_id"));
+    REQUIRE_FALSE(dd.contains("parent_span_id"));
+    REQUIRE_FALSE(dd.contains("rule_psr"));
+  }
+  REQUIRE(event["context"] == nlohmann::json{{"foo", 42}});
 }
 
 TEST_CASE("Rum events", "[unit][rum][cpp-api]") {

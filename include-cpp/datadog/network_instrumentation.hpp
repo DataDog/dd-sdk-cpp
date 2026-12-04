@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cinttypes>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -182,6 +183,18 @@ class HttpHeader {
   std::string _value;
 
   friend class impl::HttpHeaderWriter;
+};
+
+struct ResourceTraceContext {
+  std::string trace_id;
+  std::string span_id;
+  std::optional<std::string> parent_span_id;
+  double rule_psr;
+};
+
+struct NetworkInstrumentation {
+  std::vector<HttpHeader> headers;
+  std::optional<ResourceTraceContext> trace_context;
 };
 
 /**

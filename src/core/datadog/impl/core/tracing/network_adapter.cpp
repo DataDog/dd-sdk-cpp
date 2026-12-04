@@ -110,7 +110,7 @@ NetworkAdapter::NetworkInstrumentation NetworkAdapter::InstrumentationForHostnam
       _span_id_generator->Generate(),
       std::nullopt,
       sampler->GetSampleRate(),
-      sampler->Sample() ? SamplingPriority::AutoKeep : SamplingPriority::AutoDrop,
+      sample ? SamplingPriority::AutoKeep : SamplingPriority::AutoDrop,
       SamplingMechanism::AgentRate,
       session_id,
       state_snapshot.user_id,
@@ -141,10 +141,20 @@ NetworkAdapter::NetworkInstrumentation NetworkAdapter::InstrumentationForHostnam
       _logger
   );
 
-  return {
-      headers,
-      std::nullopt  // TODO Return info to pass to Start Resource command
-  };
+  std::optional<ResourceTraceContext> trace_context;
+  if (sample && !headers.empty()) {
+    std::optional<std::string> parent_span_id;
+    if (context.parent_span_id) {
+      parent_span_id = context.parent_span_id->ToDecimalString();
+    }
+    trace_context = ResourceTraceContext{
+        context.trace_id.ToHexString(),
+        context.span_id.ToDecimalString(),
+        std::move(parent_span_id),
+        static_cast<double>(context.sample_rate) / 100.0
+    };
+  }
+  return {std::move(headers), std::move(trace_context)};
 }
 
 }  // namespace datadog::impl

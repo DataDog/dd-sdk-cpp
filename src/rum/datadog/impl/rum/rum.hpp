@@ -129,7 +129,8 @@ class Rum final : public Feature {
   void StartResource(
       std::string_view key,
       const RumRequestDetails& request,
-      const Attribute& attributes = Attribute()
+      const Attribute& attributes = Attribute(),
+      const std::optional<ResourceTraceContext>& trace_context = std::nullopt
   );
 
   /**

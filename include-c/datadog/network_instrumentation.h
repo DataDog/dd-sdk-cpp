@@ -141,6 +141,13 @@ DATADOG_API bool dd_http_headers_get(
  */
 DATADOG_API void dd_http_headers_destroy(dd_http_headers_t* headers);
 
+typedef struct dd_resource_trace_context {
+  const char* trace_id;
+  const char* span_id;
+  const char* parent_span_id;
+  double rule_psr;
+} dd_resource_trace_context_t;
+
 /**
  * Policy for trace injection HTTP headers.
  */

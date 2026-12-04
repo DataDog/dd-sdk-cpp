@@ -371,7 +371,8 @@ RumViewScope::ViewEventType RumViewScope::HandleStartResource(
       payload.request.method,
       payload.request.url,
       base.issued_at,
-      base.attributes
+      base.attributes,
+      payload.trace_context
   );
 
   // Our resource remains open; there's no need to send another view event yet

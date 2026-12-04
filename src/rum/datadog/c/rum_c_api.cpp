@@ -8,6 +8,8 @@
 
 #include <cctype>
 #include <memory>
+#include <optional>
+#include <string>
 
 #include "datadog/core.h"
 #include "datadog/uuid.hpp"
@@ -360,6 +362,17 @@ void dd_rum_start_resource(
     const char* url,
     dd_attribute_t* attributes
 ) {
+  dd_rum_start_resource_with_trace_context(rum, key, method, url, attributes, nullptr);
+}
+
+void dd_rum_start_resource_with_trace_context(
+    dd_rum_t* rum,
+    const char* key,
+    dd_rum_resource_method_t method,
+    const char* url,
+    dd_attribute_t* attributes,
+    const dd_resource_trace_context_t* trace_context
+) {
   // If the underlying feature is NULL, this call is a no-op
   if (!rum || !rum->impl) {
     return;
@@ -390,7 +403,18 @@ void dd_rum_start_resource(
   const datadog::impl::RumRequestDetails request{
       datadog::RumResourceMethod_FromC(method), url
   };
-  rum->impl->StartResource(key, request, cpp_attributes);
+  std::optional<datadog::ResourceTraceContext> cpp_trace_context;
+  if (trace_context) {
+    cpp_trace_context = datadog::ResourceTraceContext{
+        trace_context->trace_id ? trace_context->trace_id : "",
+        trace_context->span_id ? trace_context->span_id : "",
+        trace_context->parent_span_id
+            ? std::optional<std::string>{trace_context->parent_span_id}
+            : std::nullopt,
+        trace_context->rule_psr
+    };
+  }
+  rum->impl->StartResource(key, request, cpp_attributes, cpp_trace_context);
 }
 
 void dd_rum_stop_resource(

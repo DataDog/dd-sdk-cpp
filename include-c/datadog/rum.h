@@ -14,6 +14,7 @@
 #include "datadog/api.h"
 #include "datadog/attribute.h"
 #include "datadog/core.h"
+#include "datadog/network_instrumentation.h"
 #include "datadog/timestamp.h"
 #include "datadog/uuid.h"
 
@@ -416,6 +417,15 @@ DATADOG_API void dd_rum_start_resource(
     dd_rum_resource_method_t method,
     const char* url,
     dd_attribute_t* attributes
+);
+
+DATADOG_API void dd_rum_start_resource_with_trace_context(
+    dd_rum_t* rum,
+    const char* key,
+    dd_rum_resource_method_t method,
+    const char* url,
+    dd_attribute_t* attributes,
+    const dd_resource_trace_context_t* trace_context
 );
 
 /**
