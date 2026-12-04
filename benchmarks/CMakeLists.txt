@@ -31,3 +31,17 @@ target_link_libraries(micro
     benchmark::benchmark
 )
 unset(_dd_module_targets)
+
+# If the SDK was built with profiling support, ensure that dd-win-prof.dll is present
+# alongside the benchmark binary post-build
+if(DD_PROFILER_IMPL STREQUAL "dd-win-prof")
+    target_link_libraries(micro PRIVATE dd-win-prof)
+
+    add_custom_command(TARGET micro POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:dd-win-prof>"
+                "$<TARGET_FILE_DIR:micro>"
+        VERBATIM
+        COMMENT "Copying dd-win-prof.dll to $<TARGET_FILE_DIR:micro>"
+    )
+endif()
