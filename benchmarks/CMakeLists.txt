@@ -45,3 +45,60 @@ if(DD_PROFILER_IMPL STREQUAL "dd-win-prof")
         COMMENT "Copying dd-win-prof.dll to $<TARGET_FILE_DIR:micro>"
     )
 endif()
+
+# The features of a typical application, which the `typical` scenario uses. Each is the
+# name of a DD_FEATURE_* option.
+set(_dd_benchmark_typical_features LOGGING RUM CRASH_REPORTING)
+
+# Profiling only does real work with the dd-win-prof profiler; elsewhere it's a stub,
+# whose cost isn't worth measuring
+set(_dd_benchmark_has_profiler OFF)
+if(DD_PROFILER_IMPL STREQUAL "dd-win-prof")
+    set(_dd_benchmark_has_profiler ON)
+endif()
+
+# The scenarios binary runs a workload with and without the SDK, in a fresh process each
+# time, and reports the process's resource usage (see scenarios/main.cpp). Unlike micro,
+# it uses the SDK the way an application would: datadog_enable() links Datadog::sdk and
+# deploys the files the SDK needs at runtime.
+#
+# A baseline run must not execute SDK code, so every SDK call goes through Sdk
+# (scenarios/sdk.cpp), which skips it. To enforce that, the rest of the program is
+# compiled as an object library that doesn't link the SDK, so the SDK's headers aren't
+# on its include path.
+add_library(scenarios_app OBJECT
+    scenarios/main.cpp
+    scenarios/run.cpp
+    scenarios/scenarios.cpp
+)
+
+# Each platform reads process statistics with its own APIs
+if(WIN32)
+    target_sources(scenarios_app PRIVATE scenarios/process_stats_windows.cpp)
+elseif(APPLE)
+    target_sources(scenarios_app PRIVATE scenarios/process_stats_macos.cpp)
+else()
+    target_sources(scenarios_app PRIVATE scenarios/process_stats_linux.cpp)
+endif()
+target_include_directories(scenarios_app PRIVATE .)
+target_enable_strict_warnings(scenarios_app)
+target_enable_parallel_compilation(scenarios_app)
+foreach(_dd_feature IN LISTS _dd_benchmark_typical_features)
+    target_compile_definitions(scenarios_app PRIVATE WITH_BENCHMARK_TYPICAL_${_dd_feature}=1)
+endforeach()
+if(_dd_benchmark_has_profiler)
+    target_compile_definitions(scenarios_app PRIVATE WITH_BENCHMARK_PROFILER=1)
+endif()
+
+add_executable(scenarios
+    scenarios/sdk.cpp
+    $<TARGET_OBJECTS:scenarios_app>
+)
+target_include_directories(scenarios PRIVATE .)
+target_enable_strict_warnings(scenarios)
+target_enable_parallel_compilation(scenarios)
+datadog_enable(scenarios)
+if(WIN32)
+    # CommandLineToArgvW and GetProcessMemoryInfo
+    target_link_libraries(scenarios PRIVATE shell32 psapi)
+endif()
