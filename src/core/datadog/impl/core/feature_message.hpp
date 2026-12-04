@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <future>
+#include <memory>
 #include <optional>
 #include <string>
 #include <variant>
@@ -164,6 +166,15 @@ struct LogErrorGeneratedMessage {
 };
 
 /**
+ * A marker that `Core::FlushWork()` sends to wait for the messaging thread to handle
+ * every message sent before it. The messaging thread fulfills `done` when it reaches
+ * the marker, and doesn't deliver the marker to feature handlers.
+ */
+struct FlushWorkMessage {
+  std::shared_ptr<std::promise<void>> done;
+};
+
+/**
  * Discriminated union of all message types that can be dispatched through the
  * `MessageBus`. Add new variants here as additional cross-feature communication needs
  * arise.
@@ -178,6 +189,7 @@ using FeatureMessage = std::variant<
     RumVitalGeneratedMessage,
     RumLongTaskGeneratedMessage,
     CrashReportProcessedMessage,
-    LogErrorGeneratedMessage>;
+    LogErrorGeneratedMessage,
+    FlushWorkMessage>;
 
 }  // namespace datadog::impl

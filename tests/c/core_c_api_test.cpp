@@ -58,7 +58,59 @@ TEST_CASE("dd_core null safety", "[unit][core][c-api]") {
     dd_core_set_tracking_consent(nullptr, DD_TRACKING_CONSENT_GRANTED);
     REQUIRE(dd_core_start(nullptr) == false);
     dd_core_stop(nullptr);
+    dd_core_internal_flush_work(nullptr);
   }
+}
+
+TEST_CASE("dd_core_internal_flush_work", "[unit][core][c-api]") {
+  const std::string granted_dir = "app/.datadog/main/12345/logs/v1";
+
+  // Given a core with the logging feature registered, and a logger
+  auto test = CoreTestHarness::Init(/*flush_http_requests=*/false);
+  dd_core_t* core = CoreTestHarness::WrapForC(test);
+  dd_logging_t* logging = dd_logging_init(core);
+  dd_logger_t* logger = dd_logger_create(logging, nullptr);
+
+  SECTION("M write a pending log event to disk W called on a started core") {
+    // When we start the core, log a message, and flush work
+    REQUIRE(dd_core_start(core));
+    dd_logger_info(logger, "hello", nullptr, nullptr);
+    dd_core_internal_flush_work(core);
+
+    // Then the log event is on disk while the core is still running, and nothing has
+    // been uploaded
+    REQUIRE(test.fs.Ls(granted_dir).size() == 1);
+    REQUIRE(test.client.requests.empty());
+    dd_core_stop(core);
+  }
+
+  SECTION("M return W called with no pending work") {
+    // When we start the core and flush work twice without logging anything
+    REQUIRE(dd_core_start(core));
+    dd_core_internal_flush_work(core);
+    dd_core_internal_flush_work(core);
+
+    // Then both calls return, and no events have been written
+    REQUIRE(test.fs.Ls(granted_dir).empty());
+    dd_core_stop(core);
+  }
+
+  SECTION("M return W core is not started") {
+    // When we flush work before starting the core, then it returns
+    dd_core_internal_flush_work(core);
+  }
+
+  SECTION("M return W core has been stopped") {
+    // When we flush work after stopping the core, then it returns
+    REQUIRE(dd_core_start(core));
+    dd_core_stop(core);
+    dd_core_internal_flush_work(core);
+  }
+
+  // Cleanup
+  dd_logger_destroy(logger);
+  dd_logging_destroy(logging);
+  dd_core_destroy(core);
 }
 
 TEST_CASE("dd_core_config validation", "[unit][core][c-api][writes-to-cwd-datadog]") {

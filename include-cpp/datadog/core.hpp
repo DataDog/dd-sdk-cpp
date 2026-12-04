@@ -515,6 +515,21 @@ class Core {
   DATADOG_API bool Start();
   DATADOG_API void Stop();
 
+  /**
+   * FOR INTERNAL USE ONLY - This function is not part of the public API and may change
+   * without notice. Do not use in production code.
+   *
+   * Blocks until the SDK has finished the work that earlier API calls queued, without
+   * stopping the SDK: events from those calls have been written to storage, and the
+   * messages they triggered between features have been handled. Pending batches are
+   * not uploaded. Intended for tests and benchmarks that need to wait for SDK work.
+   *
+   * Has no effect unless the Core is started. Must not be called from a callback that
+   * the SDK invokes, such as a diagnostic handler, or concurrently with Start() or
+   * Stop().
+   */
+  DATADOG_API void Internal_FlushWork();
+
  private:
   // Forbid copying/moving: we use std::shared_ptr<Core> at the API boundary
   Core(const Core&) = delete;

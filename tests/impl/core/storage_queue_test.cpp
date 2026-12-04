@@ -7,6 +7,8 @@
 #include "datadog/impl/core/storage_queue.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <future>
 #include <memory>
 #include <string>
 #include <vector>
@@ -194,5 +196,77 @@ TEST_CASE("StorageMessage", "[unit]") {
       REQUIRE(message.type == StorageMessageType::EventGenerated);
     }
     // Destructor is called here - test passes if no crashes occur
+  }
+
+  SECTION("M create FlushWork message W static factory method used") {
+    // Given a shared promise for the storage thread to fulfill
+    auto promise = std::make_shared<std::promise<void>>();
+    const auto* raw = promise.get();
+
+    // When creating a FlushWork message via the factory
+    auto message = StorageMessage::FlushWork(promise);
+
+    // Then the message has the correct type, and its payload holds the same promise
+    REQUIRE(message.type == StorageMessageType::FlushWork);
+    REQUIRE(message.payload.flush_work.done.get() == raw);
+  }
+
+  SECTION("M move construct properly W union contains FlushWork") {
+    // Given a FlushWork message, and a future obtained from its promise
+    auto promise = std::make_shared<std::promise<void>>();
+    std::future<void> future = promise->get_future();
+    auto original = StorageMessage::FlushWork(std::move(promise));
+
+    // When move constructing from it
+    auto moved = std::move(original);
+
+    // Then the moved message keeps the type and the promise
+    REQUIRE(moved.type == StorageMessageType::FlushWork);
+    REQUIRE(moved.payload.flush_work.done != nullptr);
+
+    // And fulfilling the moved message's promise makes the future ready
+    moved.payload.flush_work.done->set_value();
+    REQUIRE(future.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
+  }
+
+  SECTION(
+      "M move assign properly W source is FlushWork and destination is EventGenerated"
+  ) {
+    // Given an EventGenerated destination and a FlushWork source, and a future
+    // obtained from the source's promise
+    FeatureId feature_id = CreateFeatureId("SWAP");
+    Block event_data{"to be overwritten"};
+    auto destination =
+        StorageMessage::EventGenerated(feature_id, event_data, {}, false);
+    auto promise = std::make_shared<std::promise<void>>();
+    std::future<void> future = promise->get_future();
+    auto source = StorageMessage::FlushWork(std::move(promise));
+
+    // When move-assigning across types
+    destination = std::move(source);
+
+    // Then the destination takes on the FlushWork type and promise
+    REQUIRE(destination.type == StorageMessageType::FlushWork);
+    REQUIRE(destination.payload.flush_work.done != nullptr);
+
+    // And fulfilling that promise makes the original future ready
+    destination.payload.flush_work.done->set_value();
+    REQUIRE(future.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
+  }
+
+  SECTION("M properly destruct W union contains FlushWork") {
+    // Given a FlushWork message in a limited scope, and a future from its promise
+    auto promise = std::make_shared<std::promise<void>>();
+    std::future<void> future = promise->get_future();
+    {
+      auto message = StorageMessage::FlushWork(promise);
+      REQUIRE(message.type == StorageMessageType::FlushWork);
+    }
+
+    // Then destroying the message releases only its own reference to the promise,
+    // which this test still holds, so the future can still be made ready
+    REQUIRE(future.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
+    promise->set_value();
+    REQUIRE(future.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
   }
 }

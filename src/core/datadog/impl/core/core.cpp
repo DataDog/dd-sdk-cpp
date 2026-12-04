@@ -7,8 +7,12 @@
 #include "datadog/impl/core/core.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <future>
 #include <iostream>
+#include <memory>
 #include <sstream>
+#include <thread>
 
 #include "datadog/uuid.hpp"
 
@@ -30,6 +34,10 @@ namespace datadog::impl {
 // Length, in bytes, of a UUID's standard text form; used as the fixed size of the
 // persisted anonymous_id file
 static const size_t ANONYMOUS_ID_FILE_SIZE = 36;
+
+// How many times FlushWork() drains the context thread and the message bus. Each pass
+// covers one more level of work that message handlers queue on the context thread.
+static const int FLUSH_WORK_PASSES = 5;
 
 static UUID _read_existing_anonymous_id(FilesystemWrapper& fsw, const char* path) {
   const bool hold_advisory_lock = true;
@@ -800,6 +808,77 @@ void Core::Stop() {
 
   // Revert to the initialized state; subsequent calls to Start() will restart us
   _state = CoreState::Initialized;
+}
+
+/**
+ * Creates a promise, passes it to `push` to be queued in a marker, and blocks until the
+ * consumer thread reaches the marker and fulfills it. Returns false without waiting if
+ * `push` reports that the queue rejected the marker.
+ */
+static bool push_marker_and_wait(
+    const std::function<bool(std::shared_ptr<std::promise<void>>)>& push
+) {
+  auto done = std::make_shared<std::promise<void>>();
+  std::future<void> reached = done->get_future();
+  if (!push(std::move(done))) {
+    return false;
+  }
+  reached.wait();
+  return true;
+}
+
+void Core::FlushWork() {
+  // Nothing can be queued for SDK threads unless the core is running
+  if (_state != CoreState::Started) {
+    return;
+  }
+  DATADOG_ASSERT(_context_queue, "_context_queue is invalid while core is running");
+  DATADOG_ASSERT(_message_bus, "_message_bus is invalid while core is running");
+  DATADOG_ASSERT(_storage_queue, "_storage_queue is invalid while core is running");
+
+  // Each wait below needs the thread it waits on to reach a marker, so a call from one
+  // of those threads (e.g. from a callback the SDK invokes there) would never return
+  const std::thread::id caller = std::this_thread::get_id();
+  const bool on_sdk_thread =
+      (_context_thread && _context_thread->get_id() == caller) ||
+      (_message_bus_thread && _message_bus_thread->get_id() == caller) ||
+      (_storage_thread && _storage_thread->get_id() == caller);
+  if (on_sdk_thread) {
+    DATADOG_ASSERT(!on_sdk_thread, "Core::FlushWork() called from an SDK thread");
+    return;
+  }
+
+  // The context thread is where API calls do their work: it writes events through the
+  // storage queue and sends messages on the bus. Message handlers can queue more work
+  // on the context thread, so drain the two in turn several times. A rejected marker
+  // means the queue is stopping, and its consumer drains it before exiting.
+  for (int pass = 0; pass < FLUSH_WORK_PASSES; pass++) {
+    const bool context_drained =
+        push_marker_and_wait([this](std::shared_ptr<std::promise<void>> done) {
+          return _context_queue->Push([done = std::move(done)]() {
+            done->set_value();
+          });
+        });
+    if (!context_drained) {
+      // Context queue stopped; the core is shutting down
+      return;
+    }
+
+    const bool messages_drained =
+        push_marker_and_wait([this](std::shared_ptr<std::promise<void>> done) {
+          return _message_bus->Send(FlushWorkMessage{std::move(done)});
+        });
+    if (!messages_drained) {
+      // Message bus stopped; the core is shutting down
+      return;
+    }
+  }
+
+  // The storage thread queues no further work, so one pass covers every write queued
+  // by the work drained above
+  push_marker_and_wait([this](std::shared_ptr<std::promise<void>> done) {
+    return _storage_queue->Push(StorageMessage::FlushWork(std::move(done)));
+  });
 }
 
 bool Core::EnqueueStorageWrite(

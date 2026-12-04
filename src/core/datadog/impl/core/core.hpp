@@ -421,6 +421,23 @@ class Core {
    */
   void Stop();
 
+  /**
+   * Blocks until the work queued before the call has finished, without stopping the
+   * core: the context thread has run every function queued before the call, the
+   * messaging thread has handled every message those functions sent, and the storage
+   * thread has completed every write they triggered. Pending batches are not uploaded.
+   *
+   * Message handlers can queue more context-thread work and send more messages, so the
+   * context thread and the message bus are drained a fixed number of times before
+   * the storage thread is drained. Work that is chained more deeply than that, and
+   * work on threads that a feature owns, may still be pending on return.
+   *
+   * Has no effect unless the core is running. Must not be called from the context,
+   * messaging, or storage thread, which would deadlock: such a call asserts and
+   * returns. Must not be called concurrently with Start() or Stop().
+   */
+  void FlushWork();
+
  private:
   /**
    * Enqueues an event for the storage thread to write, copying `event` and

@@ -473,6 +473,21 @@ DATADOG_API void dd_core_clear_account_info(dd_core_t* core);
 DATADOG_API bool dd_core_start(dd_core_t* core);
 DATADOG_API void dd_core_stop(dd_core_t* core);
 
+/**
+ * FOR INTERNAL USE ONLY - This function is not part of the public API and may change
+ * without notice. Do not use in production code.
+ *
+ * Blocks until the SDK has finished the work that earlier API calls queued, without
+ * stopping the SDK: events from those calls have been written to storage, and the
+ * messages they triggered between features have been handled. Pending batches are not
+ * uploaded. Intended for tests and benchmarks that need to wait for SDK work.
+ *
+ * Has no effect if `core` is NULL or not started. Must not be called from a callback
+ * that the SDK invokes, such as a diagnostic handler, or concurrently with
+ * dd_core_start() or dd_core_stop().
+ */
+DATADOG_API void dd_core_internal_flush_work(dd_core_t* core);
+
 #ifdef __cplusplus
 }
 #endif
