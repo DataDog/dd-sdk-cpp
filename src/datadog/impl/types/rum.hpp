@@ -555,6 +555,7 @@ struct RumViewEvent {
     UUID id;
     StringRumSessionType type;
     OmitIfFalse<bool> has_replay{false};
+    OmitIfFalse<bool> has_timeseries{false};
     // From view-schema.json
     OmitIfNoValue<bool> is_active;
     OmitIfFalse<bool> sampled_for_replay{false};
@@ -840,6 +841,7 @@ DATADOG_JSON_STRUCT(
     DATADOG_JSON_FIELD(id),
     DATADOG_JSON_FIELD(type),
     DATADOG_JSON_FIELD(has_replay),
+    DATADOG_JSON_FIELD(has_timeseries),
     // From view-schema.json
     DATADOG_JSON_FIELD(is_active),
     DATADOG_JSON_FIELD(sampled_for_replay)
@@ -1064,6 +1066,7 @@ struct RumActionEvent {
     UUID id;
     StringRumSessionType type;
     OmitIfFalse<bool> has_replay{false};
+    OmitIfFalse<bool> has_timeseries{false};
 
     explicit Session(const UUID& in_id, RumSessionType in_type)
         : id(in_id), type(in_type) {}
@@ -1200,7 +1203,8 @@ DATADOG_JSON_STRUCT(
     // From _common-schema.json
     DATADOG_JSON_FIELD(id),
     DATADOG_JSON_FIELD(type),
-    DATADOG_JSON_FIELD(has_replay)
+    DATADOG_JSON_FIELD(has_replay),
+    DATADOG_JSON_FIELD(has_timeseries)
 )
 DATADOG_JSON_STRUCT(
     RumActionEvent::View,
@@ -1355,6 +1359,7 @@ struct RumResourceEvent {
     UUID id;
     StringRumSessionType type;
     OmitIfFalse<bool> has_replay{false};
+    OmitIfFalse<bool> has_timeseries{false};
 
     explicit Session(const UUID& in_id, RumSessionType in_type)
         : id(in_id), type(in_type) {}
@@ -1515,7 +1520,8 @@ DATADOG_JSON_STRUCT(
     // From _common-schema.json
     DATADOG_JSON_FIELD(id),
     DATADOG_JSON_FIELD(type),
-    DATADOG_JSON_FIELD(has_replay)
+    DATADOG_JSON_FIELD(has_replay),
+    DATADOG_JSON_FIELD(has_timeseries)
 )
 DATADOG_JSON_STRUCT(
     RumResourceEvent::View,
@@ -1740,6 +1746,7 @@ struct RumErrorEvent {
     UUID id;
     StringRumSessionType type;
     OmitIfFalse<bool> has_replay{false};
+    OmitIfFalse<bool> has_timeseries{false};
 
     explicit Session(const UUID& in_id, RumSessionType in_type)
         : id(in_id), type(in_type) {}
@@ -1929,7 +1936,8 @@ DATADOG_JSON_STRUCT(
     // From _common-schema.json
     DATADOG_JSON_FIELD(id),
     DATADOG_JSON_FIELD(type),
-    DATADOG_JSON_FIELD(has_replay)
+    DATADOG_JSON_FIELD(has_replay),
+    DATADOG_JSON_FIELD(has_timeseries)
 )
 DATADOG_JSON_STRUCT(
     RumErrorEvent::View,
@@ -2087,6 +2095,7 @@ struct RumLongTaskEvent {
     UUID id;
     StringRumSessionType type;
     OmitIfFalse<bool> has_replay{false};
+    OmitIfFalse<bool> has_timeseries{false};
 
     explicit Session(const UUID& in_id, RumSessionType in_type)
         : id(in_id), type(in_type) {}
@@ -2207,7 +2216,8 @@ DATADOG_JSON_STRUCT(
     // From _common-schema.json
     DATADOG_JSON_FIELD(id),
     DATADOG_JSON_FIELD(type),
-    DATADOG_JSON_FIELD(has_replay)
+    DATADOG_JSON_FIELD(has_replay),
+    DATADOG_JSON_FIELD(has_timeseries)
 )
 DATADOG_JSON_STRUCT(
     RumLongTaskEvent::View,
@@ -2330,6 +2340,7 @@ struct RumVitalEvent {
     UUID id;
     StringRumSessionType type;
     OmitIfFalse<bool> has_replay{false};
+    OmitIfFalse<bool> has_timeseries{false};
 
     explicit Session(const UUID& in_id, RumSessionType in_type)
         : id(in_id), type(in_type) {}
@@ -2449,7 +2460,8 @@ DATADOG_JSON_STRUCT(
     // From _common-schema.json
     DATADOG_JSON_FIELD(id),
     DATADOG_JSON_FIELD(type),
-    DATADOG_JSON_FIELD(has_replay)
+    DATADOG_JSON_FIELD(has_replay),
+    DATADOG_JSON_FIELD(has_timeseries)
 )
 DATADOG_JSON_STRUCT(
     RumVitalEvent::View,
@@ -2555,6 +2567,7 @@ struct RumVitalAppLaunchEvent {
     UUID id;
     StringRumSessionType type;
     OmitIfFalse<bool> has_replay{false};
+    OmitIfFalse<bool> has_timeseries{false};
 
     explicit Session(const UUID& in_id, RumSessionType in_type)
         : id(in_id), type(in_type) {}
@@ -2683,7 +2696,8 @@ DATADOG_JSON_STRUCT(
     // From _common-schema.json
     DATADOG_JSON_FIELD(id),
     DATADOG_JSON_FIELD(type),
-    DATADOG_JSON_FIELD(has_replay)
+    DATADOG_JSON_FIELD(has_replay),
+    DATADOG_JSON_FIELD(has_timeseries)
 )
 DATADOG_JSON_STRUCT(
     RumVitalAppLaunchEvent::View,

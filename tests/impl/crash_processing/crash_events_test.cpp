@@ -827,6 +827,38 @@ TEST_CASE("ProduceRumEventsForCrash", "[unit][crash_processing]") {
     );
   }
 
+  SECTION("M carry session.has_timeseries forward W last view event has it set") {
+    // Given a crash report whose last view event came from a session with timeseries
+    auto last_view = make_last_view_event();
+    auto with_timeseries = GENERATE(false, true);
+    last_view.session.has_timeseries = with_timeseries;
+    auto crash = make_crash_report(last_view);
+
+    // When we process that crash
+    const bool handled_crash = ProduceRumEventsForCrash(
+        crash.dump,
+        crash.context,
+        logger,
+        current_time,
+        rum_application_id,
+        encode_buffer,
+        sink
+    );
+
+    // Then both the updated view event and the new error event carry the flag forward
+    REQUIRE(handled_crash);
+    REQUIRE(new_view_event.is_object());
+    REQUIRE(new_error_event.is_object());
+    for (const auto* ev : {&new_view_event, &new_error_event}) {
+      INFO(ev->dump());
+      if (with_timeseries) {
+        REQUIRE((*ev)["session"]["has_timeseries"] == true);
+      } else {
+        REQUIRE(!(*ev)["session"].contains("has_timeseries"));
+      }
+    }
+  }
+
   SECTION(
       "M produce updated view event and new error event W view was active and crash "
       "occurred less than 4 hours ago"
