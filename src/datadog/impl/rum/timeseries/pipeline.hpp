@@ -93,7 +93,7 @@ class Pipeline final : public IPipeline,
       std::unique_ptr<DataPointsReader<T>> reader,
       std::unique_ptr<EventFactory<T>> event_factory,
       Buffer<T> buffer,
-      std::shared_ptr<CollectedTimeseriesSessionRegistry> collected_sessions,
+      std::shared_ptr<CollectedTimeseriesSessionRegistry> collected_sessions_registry,
       RunOnContextThread run_on_context_thread,
       DiagnosticLogger logger
   ) {
@@ -103,7 +103,7 @@ class Pipeline final : public IPipeline,
         std::move(reader),
         std::move(event_factory),
         std::move(buffer),
-        std::move(collected_sessions),
+        std::move(collected_sessions_registry),
         std::move(run_on_context_thread),
         std::move(logger)
     ));
@@ -117,7 +117,7 @@ class Pipeline final : public IPipeline,
     if (!point.has_value()) {
       return;
     }
-    _collected_sessions->SetTimeseriesCollected(_session.session_id);
+    _collected_sessions_registry->SetTimeseriesCollected(_session.session_id);
 
     std::lock_guard lock(_mutex);
     _buffer.Add(std::move(*point));
@@ -137,14 +137,14 @@ class Pipeline final : public IPipeline,
       std::unique_ptr<DataPointsReader<T>> reader,
       std::unique_ptr<EventFactory<T>> event_factory,
       Buffer<T> buffer,
-      std::shared_ptr<CollectedTimeseriesSessionRegistry> collected_sessions,
+      std::shared_ptr<CollectedTimeseriesSessionRegistry> collected_sessions_registry,
       RunOnContextThread run_on_context_thread,
       DiagnosticLogger logger
   )
       : _session(session),
         _reader(std::move(reader)),
         _event_factory(std::move(event_factory)),
-        _collected_sessions(std::move(collected_sessions)),
+        _collected_sessions_registry(std::move(collected_sessions_registry)),
         _run_on_context_thread(std::move(run_on_context_thread)),
         _logger(std::move(logger)),
         _buffer(std::move(buffer)) {
@@ -153,7 +153,7 @@ class Pipeline final : public IPipeline,
         _event_factory != nullptr, "timeseries pipeline requires an event factory"
     );
     DATADOG_ASSERT(
-        _collected_sessions != nullptr,
+        _collected_sessions_registry != nullptr,
         "timeseries pipeline requires a collected sessions registry"
     );
     DATADOG_ASSERT(
@@ -197,7 +197,8 @@ class Pipeline final : public IPipeline,
   const TimeseriesBoundSession _session;
   const std::unique_ptr<DataPointsReader<T>> _reader;
   const std::unique_ptr<EventFactory<T>> _event_factory;
-  const std::shared_ptr<CollectedTimeseriesSessionRegistry> _collected_sessions;
+  const std::shared_ptr<CollectedTimeseriesSessionRegistry>
+      _collected_sessions_registry;
   const RunOnContextThread _run_on_context_thread;
   const DiagnosticLogger _logger;
 
