@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cinttypes>
 #include <functional>
 #include <optional>
@@ -293,6 +294,18 @@ class RumSessionScope {
   RumSessionPrecondition GetStartReason() const { return _precondition; }
   std::optional<EndReason> GetEndReason() const { return _end_reason; }
   bool IsActive() const { return !_end_reason.has_value(); }
+
+  /**
+   * Earliest time at which the session expires: the first command issued at or after
+   * it ends the session (inactivity or max duration; see
+   * ShouldCloseRatherThanProcessing). Until then, a user interaction pushes it back.
+   */
+  Timestamp GetExpiryDeadline() const {
+    return std::min(
+        _last_interaction_at + INACTIVITY_TIMEOUT_DURATION,
+        _started_at + MAX_SESSION_DURATION
+    );
+  }
   size_t GetNumViewsOpened() const { return _num_views_opened; }
 
   std::optional<ViewDetails> GetActiveViewOnClose() const {

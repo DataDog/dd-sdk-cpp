@@ -93,13 +93,14 @@ inline UUID SomeApplication() {
   return UUID(bytes);
 }
 
-inline TimeseriesBoundSession BoundSession() {
+inline TimeseriesBoundSession SessionState() {
   return TimeseriesBoundSession{
       SomeApplication(),
       SomeSession(),
       RumSessionType::User,
       RumSessionPrecondition::InactivityTimeout,
       25.0f,
+      Timestamp{},
   };
 }
 
@@ -253,7 +254,7 @@ struct Fixture final {
     auto fake_reader = std::make_unique<FakeReader>(clock);
     reader = fake_reader.get();
     pipeline = Pipeline<int64_t>::Create(
-        BoundSession(),
+        SessionState(),
         std::move(fake_reader),
         std::make_unique<FakeFactory>(factory_state),
         Buffer<int64_t>(buffer_size),
