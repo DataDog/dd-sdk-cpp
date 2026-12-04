@@ -64,6 +64,7 @@ add_executable(tests
     impl/core/platform/clock_test.cpp
     impl/core/platform/cpu_info_provider_test.cpp
     impl/core/platform/memory_info_provider_test.cpp
+    impl/core/platform/proc_status_test.cpp
     impl/core/platform/system_info_test.cpp
     impl/core/storage/artifact_test.cpp
     impl/core/storage/feature_event_test.cpp
