@@ -420,13 +420,38 @@ class Core {
   );
 
   /**
-   * Creates a network adapter using `policy`, a `sample_rate` percentage from 0 to
-   * 100. May be called before or after Start().
+   * Creates a network adapter for the given policy and sample rate.
    *
-   * Copies `custom_first_party_hosts`, if supplied, as an adapter-specific override.
-   * The returned handle owns the adapter and does not keep the Core alive.
+   * The `sample_rate` should be a value between 0 and 100 representing the rate at
+   * which requests are sampled. If RUM is running, this will be a deterministic
+   * decision, based on the current session ID, where the sample rate is combined with
+   * the RUM session sample rate one. For example, if RUM is configured to sample 20% of
+   * the sessions, and 50 is passed as `sample_rate` to this function, 10% of the
+   * requests (20% * 50%) are sampled. This also means for the same RUM session, either
+   * all requests are traced, or none are. Otherwise, when RUM is not running, the
+   * provided sample rate is used as the probability of a random decision made for each
+   * request.
    *
-   * Returns a new adapter handle, or a no-op handle if this Core is a no-op instance.
+   * If `custom_first_party_hosts` is `std::nullopt`, the first party hosts configured
+   * in the core (through @ref CoreConfig::SetFirstPartyHosts) will be used. Otherwise,
+   * both the custom and the core first party hosts are used, with custom ones taking
+   * precedence. If the same host is defined in both, the resulting header types are the
+   * ones defined in `custom_first_party_hosts`. The header types are not merged with
+   * the ones defined in the core for the same host, instead, they override them.
+   *
+   * Copies `custom_first_party_hosts` and its strings if supplied. You may release the
+   * host data as soon as this function returns.
+   *
+   * The returned adapter is owned through a `std::shared_ptr` and is destroyed when the
+   * last shared pointer to it is released. The adapter does not keep the Core alive and
+   * may be safely destroyed after the Core.
+   *
+   * @param policy The header injection policy.
+   * @param sample_rate A value between 0 and 100 as described above.
+   * @param custom_first_party_hosts An optional `FirstPartyHosts` as described above,
+   * or std::nullopt to use the first party hosts configured in the core.
+   *
+   * @returns A `std::shared_ptr<NetworkAdapter>` owning the adapter.
    */
   DATADOG_API std::shared_ptr<NetworkAdapter> CreateNetworkAdapter(
       TraceInjectionPolicy policy,

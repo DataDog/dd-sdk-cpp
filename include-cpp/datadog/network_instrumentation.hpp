@@ -187,8 +187,8 @@ class HttpHeader {
 };
 
 /**
- * Context object that must be passed to the StartResource or
- * StopResource/StopResourceWithError.
+ * Context object that must be passed to the `StartResource` or
+ * `StopResource`/`StopResourceWithError`.
  *
  * Contains the necessary information to link a RUM Resource to a request trace.
  */
@@ -199,11 +199,47 @@ class ResourceTraceContext {
   ResourceTraceContext& operator=(const ResourceTraceContext&) = default;
   ResourceTraceContext& operator=(ResourceTraceContext&&) noexcept = default;
 
+  /**
+   * Obtains the distributed Trace ID from the trace context.
+   *
+   * You don't usually need to call this function since `StartResource`, `StopResource`
+   * and `StopResourceWithError` automatically obtain the required information from this
+   * conext. Use it if you need to inspect or use the data outside of the scope of this
+   * SDK.
+   */
   const std::string& GetTraceID() const noexcept { return _trace_id; }
+
+  /**
+   * Obtains the distributed Span ID from the trace context.
+   *
+   * You don't usually need to call this function since `StartResource`, `StopResource`
+   * and `StopResourceWithError` automatically obtain the required information from this
+   * conext. Use it if you need to inspect or use the data outside of the scope of this
+   * SDK.
+   */
   const std::string& GetSpanID() const noexcept { return _span_id; }
+
+  /**
+   * Obtains an optional parent Span ID from the trace context.
+   *
+   * You don't usually need to call this function since `StartResource`, `StopResource`
+   * and `StopResourceWithError` automatically obtain the required information from this
+   * conext. Use it if you need to inspect or use the data outside of the scope of this
+   * SDK.
+   */
   const std::optional<std::string>& GetParentSpanID() const noexcept {
     return _parent_span_id;
   }
+
+  /**
+   * Obtains the value of the `_rule_psr` header. This is the effective sampling rate,
+   * between 0 and 1.
+   *
+   * You don't usually need to call this function since `StartResource`, `StopResource`
+   * and `StopResourceWithError` automatically obtain the required information from this
+   * conext. Use it if you need to inspect or use the data outside of the scope of this
+   * SDK.
+   */
   double GetRulePSR() const noexcept { return _rule_psr; }
 
  private:
@@ -234,11 +270,15 @@ struct RequestTrace {
   /**
    * Headers that should be appended to the request with the necessary distributed
    * tracing information.
+   *
+   * @see @ref NetworkAdapter class documentation for an usage example.
    */
   std::vector<HttpHeader> headers;
   /**
-   * Context object that must be passed to the StartResource or
-   * StopResource/StopResourceWithError.
+   * Context object that must be passed to the `StartResource` or
+   * `StopResource`/`StopResourceWithError` functions.
+   *
+   * @see @ref NetworkAdapter class documentation for an usage example.
    */
   std::optional<ResourceTraceContext> trace_context;
 };

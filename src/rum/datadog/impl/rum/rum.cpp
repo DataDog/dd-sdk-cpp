@@ -249,6 +249,7 @@ void Rum::Start() {
   const DeterministicSampler sampler(session_id, _deps.GetSessionSampleRate());
   if (auto sampling_decision_provider = _deps.sampling_decision_provider.lock()) {
     sampling_decision_provider->SetSessionSnapshot(session_id, sampler);
+    sampling_decision_provider->SetRumEnabled(true);
   }
 
   // Dispatch SDKInit to start first session
@@ -263,6 +264,10 @@ void Rum::Stop() {
   // Reset the once-per-SDK-lifetime TTFD guard so that it fires correctly if the SDK
   // is stopped and restarted (e.g. in tests).
   _ttfd_reported.store(false, std::memory_order_relaxed);
+
+  if (auto sampling_decision_provider = _deps.sampling_decision_provider.lock()) {
+    sampling_decision_provider->SetRumEnabled(false);
+  }
 
   // Note: _application will be destroyed when Rum is destroyed (after Core joins
   // the context thread). In-flight lambdas can safely access _application as long as

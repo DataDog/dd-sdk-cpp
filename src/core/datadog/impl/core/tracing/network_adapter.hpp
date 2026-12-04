@@ -65,9 +65,6 @@ class NetworkAdapter {
   const std::unique_ptr<ITraceIDGenerator> _trace_id_generator;
   const std::unique_ptr<ISpanIDGenerator> _span_id_generator;
 
-  // CachedSampler _cached_sampler;
-  // std::mutex _cached_sampler_mutex;
-
   std::unique_ptr<ISampler> GetSampler(
       const std::optional<SamplingDecisionProvider::SessionSnapshot>& session_snapshot
   );

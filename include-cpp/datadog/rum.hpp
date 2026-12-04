@@ -393,6 +393,12 @@ class Rum {
    *  non-empty.
    * @param attributes - An optional set of custom attributes describing the resource,
    *  provided as an Attribute with ValueType::Object.
+   * @param trace_context - An optional object containing distributed tracing
+   *  information, or `std::nullopt` (the default value) for no distributed tracing. If
+   *  a `ResourceTraceContext` is passed both here and in `StopResource` or
+   *  `StopResourceWithError` for the same `key`, the ones passed in the stop methods
+   *  take precedence. See @ref NetworkAdapter on how to obtain a
+   *  `ResourceTraceContext`.
    */
   DATADOG_API void StartResource(
       std::string_view key,
@@ -418,6 +424,11 @@ class Rum {
    * @param attributes - An optional set of custom attributes describing the resource,
    *  provided as an Attribute with ValueType::Object, to be merged with any custom
    *  attribute values provided when the resource was started.
+   * @param trace_context - An optional object containing distributed tracing
+   *  information, or `std::nullopt` (the default value) for no distributed tracing. If
+   *  a `ResourceTraceContext` is passed both in `StartResource` and here for the same
+   *  `key`, the one passed here takes precedence. See @ref NetworkAdapter on how to
+   *  obtain a `ResourceTraceContext`.
    */
   DATADOG_API void StopResource(
       std::string_view key,
@@ -447,6 +458,11 @@ class Rum {
    * @param attributes - An optional set of custom attributes describing the resource,
    *  provided as an Attribute with ValueType::Object, to be merged with any custom
    *  attribute values provided when the resource was started.
+   * @param trace_context - An optional object containing distributed tracing
+   *  information, or `std::nullopt` (the default value) for no distributed tracing. If
+   *  a `ResourceTraceContext` is passed both in `StartResource` and here for the same
+   *  `key`, the one passed here takes precedence. See @ref NetworkAdapter on how to
+   *  obtain a `ResourceTraceContext`.
    */
   DATADOG_API void StopResourceWithError(
       std::string_view key,

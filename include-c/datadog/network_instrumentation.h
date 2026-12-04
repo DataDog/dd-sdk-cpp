@@ -141,34 +141,98 @@ DATADOG_API bool dd_http_headers_get(
  */
 DATADOG_API void dd_http_headers_destroy(dd_http_headers_t* headers);
 
+/**
+ * Context object that must be passed to the `dd_rum_start_resource_with_trace_context`
+ * or
+ * `dd_rum_stop_resource_with_trace_context`/`dd_rum_stop_resource_with_error_and_trace_context`.
+ *
+ * Contains the necessary information to link a RUM Resource to a request trace.
+ */
 typedef struct dd_resource_trace_context dd_resource_trace_context_t;
 
+/**
+ * Obtains the distributed Trace ID from the trace context.
+ *
+ * You don't usually need to call this function since
+ * `dd_rum_start_resource_with_trace_context`, `dd_rum_stop_resource_with_trace_context`
+ * and `dd_rum_stop_resource_with_error_and_trace_context` automatically obtain the
+ * required information from this conext. Use it if you need to inspect or use the data
+ * outside of the scope of this SDK.
+ */
 DATADOG_API const char* dd_resource_trace_context_get_trace_id(
     const dd_resource_trace_context_t* context
 );
 
+/**
+ * Obtains the distributed Span ID from the trace context.
+ *
+ * You don't usually need to call this function since
+ * `dd_rum_start_resource_with_trace_context`, `dd_rum_stop_resource_with_trace_context`
+ * and `dd_rum_stop_resource_with_error_and_trace_context` automatically obtain the
+ * required information from this conext. Use it if you need to inspect or use the data
+ * outside of the scope of this SDK.
+ */
 DATADOG_API const char* dd_resource_trace_context_get_span_id(
     const dd_resource_trace_context_t* context
 );
 
+/**
+ * Obtains the distributed parent Span ID from the trace context.
+ *
+ * You don't usually need to call this function since
+ * `dd_rum_start_resource_with_trace_context`, `dd_rum_stop_resource_with_trace_context`
+ * and `dd_rum_stop_resource_with_error_and_trace_context` automatically obtain the
+ * required information from this conext. Use it if you need to inspect or use the data
+ * outside of the scope of this SDK.
+ */
 DATADOG_API const char* dd_resource_trace_context_get_parent_span_id(
     const dd_resource_trace_context_t* context
 );
 
+/**
+ * Obtains the value of the `_rule_psr` header. This is the effective sampling rate,
+ * between 0 and 1.
+ *
+ * You don't usually need to call this function since
+ * `dd_rum_start_resource_with_trace_context`, `dd_rum_stop_resource_with_trace_context`
+ * and `dd_rum_stop_resource_with_error_and_trace_context` automatically obtain the
+ * required information from this conext. Use it if you need to inspect or use the data
+ * outside of the scope of this SDK.
+ */
 DATADOG_API double dd_resource_trace_context_get_rule_psr(
     const dd_resource_trace_context_t* context
 );
 
+/**
+ * Contains the distributed tracing information returned by a Network Adapter.
+ */
 typedef struct dd_request_trace dd_request_trace_t;
 
+/**
+ * Obtains the headers that should be appended to the request with the necessary
+ * distributed tracing information.
+ *
+ * @see @ref `dd_network_adapter_t` type documentation for an usage example.
+ */
 DATADOG_API const dd_http_headers_t* dd_request_trace_get_headers(
     const dd_request_trace_t* request_trace
 );
 
+/**
+ * Obtains the context object that must be passed to the
+ * `dd_rum_start_resource_with_trace_context` or
+ * `dd_rum_stop_resource_with_trace_context`/`dd_rum_stop_resource_with_error_and_trace_context`
+ * functions.
+ *
+ * @see @ref `dd_network_adapter_t` type documentation for an usage example.
+ */
 DATADOG_API const dd_resource_trace_context_t* dd_request_trace_get_trace_context(
     const dd_request_trace_t* request_trace
 );
 
+/**
+ * Disposes of a `dd_request_trace_t`.
+ */
 DATADOG_API void dd_request_trace_destroy(dd_request_trace_t* request_trace);
 
 /**
