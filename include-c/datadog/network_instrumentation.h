@@ -141,12 +141,23 @@ DATADOG_API bool dd_http_headers_get(
  */
 DATADOG_API void dd_http_headers_destroy(dd_http_headers_t* headers);
 
-typedef struct dd_resource_trace_context {
-  const char* trace_id;
-  const char* span_id;
-  const char* parent_span_id;
-  double rule_psr;
-} dd_resource_trace_context_t;
+typedef struct dd_resource_trace_context dd_resource_trace_context_t;
+
+DATADOG_API const char* dd_resource_trace_context_get_trace_id(
+    const dd_resource_trace_context_t* context
+);
+
+DATADOG_API const char* dd_resource_trace_context_get_span_id(
+    const dd_resource_trace_context_t* context
+);
+
+DATADOG_API const char* dd_resource_trace_context_get_parent_span_id(
+    const dd_resource_trace_context_t* context
+);
+
+DATADOG_API double dd_resource_trace_context_get_rule_psr(
+    const dd_resource_trace_context_t* context
+);
 
 typedef struct dd_request_trace dd_request_trace_t;
 
@@ -154,8 +165,8 @@ DATADOG_API const dd_http_headers_t* dd_request_trace_get_headers(
     const dd_request_trace_t* request_trace
 );
 
-DATADOG_API bool dd_request_trace_get_trace_context(
-    const dd_request_trace_t* request_trace, dd_resource_trace_context_t* out_context
+DATADOG_API const dd_resource_trace_context_t* dd_request_trace_get_trace_context(
+    const dd_request_trace_t* request_trace
 );
 
 DATADOG_API void dd_request_trace_destroy(dd_request_trace_t* request_trace);

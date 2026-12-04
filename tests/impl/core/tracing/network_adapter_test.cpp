@@ -49,18 +49,18 @@ TEST_CASE("NetworkAdapter resource trace context", "[unit][tracing]") {
     const auto instrumentation = adapter->TraceForHostname("example.com");
     REQUIRE(instrumentation.trace_context);
     const auto& trace_context = *instrumentation.trace_context;
-    REQUIRE(trace_context.rule_psr == 0.5);
-    REQUIRE_FALSE(trace_context.parent_span_id);
+    REQUIRE(trace_context.GetRulePSR() == 0.5);
+    REQUIRE_FALSE(trace_context.GetParentSpanID());
 
     std::map<std::string_view, std::string> headers;
     for (const auto& header : instrumentation.headers) {
       headers.emplace(header.GetName(), header.GetValue());
     }
-    REQUIRE(headers.at("traceparent").substr(3, 32) == trace_context.trace_id);
-    REQUIRE(headers.at("x-datadog-parent-id") == trace_context.span_id);
+    REQUIRE(headers.at("traceparent").substr(3, 32) == trace_context.GetTraceID());
+    REQUIRE(headers.at("x-datadog-parent-id") == trace_context.GetSpanID());
     REQUIRE(
         headers.at("x-datadog-trace-id") ==
-        std::to_string(std::stoull(trace_context.trace_id.substr(16), nullptr, 16))
+        std::to_string(std::stoull(trace_context.GetTraceID().substr(16), nullptr, 16))
     );
   }
 

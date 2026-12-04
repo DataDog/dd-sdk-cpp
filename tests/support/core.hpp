@@ -9,10 +9,13 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "datadog/core.h"
 #include "datadog/core.hpp"
+#include "datadog/network_instrumentation.hpp"
 
 #include "datadog/c/core_glue.hpp"
 #include "datadog/impl/core/core.hpp"
@@ -83,6 +86,17 @@ struct CoreTestHarness {
       const FirstPartyHosts& hosts
   ) {
     return hosts._hosts;
+  }
+
+  static ResourceTraceContext CreateResourceTraceContext(
+      std::string trace_id,
+      std::string span_id,
+      std::optional<std::string> parent_span_id,
+      double rule_psr
+  ) {
+    return ResourceTraceContext(
+        std::move(trace_id), std::move(span_id), std::move(parent_span_id), rule_psr
+    );
   }
 
   static CoreTestHarness Init(

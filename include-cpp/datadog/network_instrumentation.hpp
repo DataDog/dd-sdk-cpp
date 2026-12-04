@@ -24,6 +24,7 @@ namespace datadog {
 namespace impl {
 class FirstPartyHostsMatcher;
 class HttpHeaderWriter;
+class NetworkAdapter;
 }  // namespace impl
 
 /**
@@ -185,15 +186,60 @@ class HttpHeader {
   friend class impl::HttpHeaderWriter;
 };
 
-struct ResourceTraceContext {
-  std::string trace_id;
-  std::string span_id;
-  std::optional<std::string> parent_span_id;
-  double rule_psr;
+/**
+ * Context object that must be passed to the StartResource or
+ * StopResource/StopResourceWithError.
+ *
+ * Contains the necessary information to link a RUM Resource to a request trace.
+ */
+class ResourceTraceContext {
+ public:
+  ResourceTraceContext(const ResourceTraceContext&) = default;
+  ResourceTraceContext(ResourceTraceContext&&) noexcept = default;
+  ResourceTraceContext& operator=(const ResourceTraceContext&) = default;
+  ResourceTraceContext& operator=(ResourceTraceContext&&) noexcept = default;
+
+  const std::string& GetTraceID() const noexcept { return _trace_id; }
+  const std::string& GetSpanID() const noexcept { return _span_id; }
+  const std::optional<std::string>& GetParentSpanID() const noexcept {
+    return _parent_span_id;
+  }
+  double GetRulePSR() const noexcept { return _rule_psr; }
+
+ private:
+  ResourceTraceContext(
+      std::string trace_id,
+      std::string span_id,
+      std::optional<std::string> parent_span_id,
+      double rule_psr
+  )
+      : _trace_id(std::move(trace_id)),
+        _span_id(std::move(span_id)),
+        _parent_span_id(std::move(parent_span_id)),
+        _rule_psr(rule_psr) {}
+
+  std::string _trace_id;
+  std::string _span_id;
+  std::optional<std::string> _parent_span_id;
+  double _rule_psr;
+
+  friend class impl::NetworkAdapter;
+  friend struct ::CoreTestHarness;
 };
 
+/**
+ * Contains the distributed tracing information returned by a Network Adapter.
+ */
 struct RequestTrace {
+  /**
+   * Headers that should be appended to the request with the necessary distributed
+   * tracing information.
+   */
   std::vector<HttpHeader> headers;
+  /**
+   * Context object that must be passed to the StartResource or
+   * StopResource/StopResourceWithError.
+   */
   std::optional<ResourceTraceContext> trace_context;
 };
 

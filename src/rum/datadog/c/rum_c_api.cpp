@@ -15,6 +15,7 @@
 #include "datadog/uuid.hpp"
 
 #include "datadog/c/core_glue.hpp"
+#include "datadog/c/network_instrumentation_glue.hpp"
 #include "datadog/c/rum_glue.hpp"
 #include "datadog/impl/core/core.hpp"
 #include "datadog/impl/core/util/validation.hpp"
@@ -28,14 +29,7 @@ static std::optional<datadog::ResourceTraceContext> resource_trace_context_from_
   if (!trace_context) {
     return std::nullopt;
   }
-  return datadog::ResourceTraceContext{
-      trace_context->trace_id ? trace_context->trace_id : "",
-      trace_context->span_id ? trace_context->span_id : "",
-      trace_context->parent_span_id
-          ? std::optional<std::string>{trace_context->parent_span_id}
-          : std::nullopt,
-      trace_context->rule_psr
-  };
+  return trace_context->value;
 }
 
 // NOLINTBEGIN(cppcoreguidelines-owning-memory)

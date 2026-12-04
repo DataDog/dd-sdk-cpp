@@ -814,12 +814,12 @@ TEST_CASE("Rum resource trace context", "[unit][rum][cpp-api]") {
 
   std::optional<ResourceTraceContext> trace_context;
   if (provide_context) {
-    trace_context = ResourceTraceContext{
+    trace_context = CoreTestHarness::CreateResourceTraceContext(
         "00112233445566778899aabbccddeeff",
         "123456789",
         provide_parent ? std::optional<std::string>{"987654321"} : std::nullopt,
         0.5
-    };
+    );
   }
   Attribute attributes = Attribute::Object();
   attributes.SetObjectProperty("foo", Attribute::Int(42));
@@ -898,18 +898,18 @@ TEST_CASE("Rum stop resource trace context precedence", "[unit][rum][cpp-api]") 
 
   std::optional<ResourceTraceContext> start_context;
   if (provide_start) {
-    start_context = ResourceTraceContext{
+    start_context = CoreTestHarness::CreateResourceTraceContext(
         "00112233445566778899aabbccddeeff", "123456789", "987654321", 0.5
-    };
+    );
   }
   std::optional<ResourceTraceContext> stop_context;
   if (provide_stop) {
-    stop_context = ResourceTraceContext{
+    stop_context = CoreTestHarness::CreateResourceTraceContext(
         "ffeeddccbbaa99887766554433221100",
         "9876543210",
         stop_parent ? std::optional<std::string>{"11223344"} : std::nullopt,
         0.75
-    };
+    );
   }
 
   auto expected = nlohmann::json::object();

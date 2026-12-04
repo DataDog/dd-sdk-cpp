@@ -49,10 +49,10 @@ TEST_CASE("NetworkAdapter public instrumentation", "[unit][tracing][cpp-api]") {
       headers.emplace(header.GetName(), header.GetValue());
     }
     const auto& context = *instrumentation->trace_context;
-    REQUIRE(headers.at("traceparent").substr(3, 32) == context.trace_id);
-    REQUIRE(headers.at("x-datadog-parent-id") == context.span_id);
-    REQUIRE(context.rule_psr == 1.0);
-    REQUIRE_FALSE(context.parent_span_id);
+    REQUIRE(headers.at("traceparent").substr(3, 32) == context.GetTraceID());
+    REQUIRE(headers.at("x-datadog-parent-id") == context.GetSpanID());
+    REQUIRE(context.GetRulePSR() == 1.0);
+    REQUIRE_FALSE(context.GetParentSpanID());
   }
 
   SECTION("M return empty instrumentation W host is not configured") {
@@ -90,7 +90,7 @@ TEST_CASE("NetworkAdapter public instrumentation", "[unit][tracing][cpp-api]") {
     const auto instrumentation = instrument(adapter);
     REQUIRE(instrumentation);
     REQUIRE(instrumentation->trace_context);
-    const auto expected_span_id = instrumentation->trace_context->span_id;
+    const auto expected_span_id = instrumentation->trace_context->GetSpanID();
     adapter.reset();
     rum.reset();
     core.reset();
@@ -102,7 +102,7 @@ TEST_CASE("NetworkAdapter public instrumentation", "[unit][tracing][cpp-api]") {
       }
     }
     REQUIRE(found_span_id);
-    REQUIRE(instrumentation->trace_context->span_id == expected_span_id);
+    REQUIRE(instrumentation->trace_context->GetSpanID() == expected_span_id);
   }
 
   SECTION("M pass returned context to RUM W resource is started") {
@@ -125,9 +125,9 @@ TEST_CASE("NetworkAdapter public instrumentation", "[unit][tracing][cpp-api]") {
     size_t resource_count = 0;
     for (const auto& event : events) {
       if (event["type"] == "resource") {
-        REQUIRE(event["_dd"]["trace_id"] == expected_context.trace_id);
-        REQUIRE(event["_dd"]["span_id"] == expected_context.span_id);
-        REQUIRE(event["_dd"]["rule_psr"] == expected_context.rule_psr);
+        REQUIRE(event["_dd"]["trace_id"] == expected_context.GetTraceID());
+        REQUIRE(event["_dd"]["span_id"] == expected_context.GetSpanID());
+        REQUIRE(event["_dd"]["rule_psr"] == expected_context.GetRulePSR());
         ++resource_count;
       }
     }

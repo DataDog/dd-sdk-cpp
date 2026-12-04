@@ -16,6 +16,8 @@
 
 #include "datadog/rum.h"
 
+#include "datadog/c/network_instrumentation_glue.hpp"
+
 #include "support/core.hpp"
 #include "support/json_serialization.hpp"
 #include "support/json_validation.hpp"
@@ -1143,14 +1145,13 @@ TEST_CASE("dd_rum resource trace context", "[unit][rum][c-api]") {
   REQUIRE(dd_core_start(core));
   dd_rum_start_view(rum, "view", "", nullptr);
 
-  std::string trace_id = "00112233445566778899aabbccddeeff";
-  std::string span_id = "123456789";
-  std::string parent_span_id = "987654321";
-  dd_resource_trace_context_t trace_context{
-      trace_id.c_str(),
-      span_id.c_str(),
-      provide_parent ? parent_span_id.c_str() : nullptr,
-      0.5
+  std::optional<dd_resource_trace_context> trace_context{
+      CoreTestHarness::CreateResourceTraceContext(
+          "00112233445566778899aabbccddeeff",
+          "123456789",
+          provide_parent ? std::optional<std::string>{"987654321"} : std::nullopt,
+          0.5
+      )
   };
   dd_attribute_t attributes = dd_attribute_object(1);
   dd_attribute_t value = dd_attribute_int(42);
@@ -1161,13 +1162,11 @@ TEST_CASE("dd_rum resource trace context", "[unit][rum][c-api]") {
       DD_RUM_RESOURCE_METHOD_GET,
       "https://example.com",
       &attributes,
-      provide_context ? &trace_context : nullptr
+      provide_context ? &*trace_context : nullptr
   );
   dd_attribute_free(&value);
   dd_attribute_free(&attributes);
-  trace_id.assign(trace_id.size(), 'x');
-  span_id.assign(span_id.size(), 'x');
-  parent_span_id.assign(parent_span_id.size(), 'x');
+  trace_context.reset();
 
   dd_attribute_t stop_attributes = dd_attribute_null();
   if (override_on_stop) {
@@ -1248,17 +1247,18 @@ TEST_CASE("dd_rum stop resource trace context precedence", "[unit][rum][c-api]")
   REQUIRE(dd_core_start(core));
   dd_rum_start_view(rum, "view", "", nullptr);
 
-  const dd_resource_trace_context_t start_context{
-      "00112233445566778899aabbccddeeff", "123456789", "987654321", 0.5
+  std::optional<dd_resource_trace_context> start_context{
+      CoreTestHarness::CreateResourceTraceContext(
+          "00112233445566778899aabbccddeeff", "123456789", "987654321", 0.5
+      )
   };
-  std::string stop_trace_id = "ffeeddccbbaa99887766554433221100";
-  std::string stop_span_id = "9876543210";
-  std::string stop_parent_id = "11223344";
-  const dd_resource_trace_context_t stop_context{
-      stop_trace_id.c_str(),
-      stop_span_id.c_str(),
-      stop_parent ? stop_parent_id.c_str() : nullptr,
-      0.75
+  std::optional<dd_resource_trace_context> stop_context{
+      CoreTestHarness::CreateResourceTraceContext(
+          "ffeeddccbbaa99887766554433221100",
+          "9876543210",
+          stop_parent ? std::optional<std::string>{"11223344"} : std::nullopt,
+          0.75
+      )
   };
 
   auto expected = nlohmann::json::object();
@@ -1295,9 +1295,10 @@ TEST_CASE("dd_rum stop resource trace context precedence", "[unit][rum][c-api]")
       DD_RUM_RESOURCE_METHOD_GET,
       "https://example.com",
       &start_attributes,
-      provide_start ? &start_context : nullptr
+      provide_start ? &*start_context : nullptr
   );
   dd_attribute_free(&start_attributes);
+  start_context.reset();
 
   dd_attribute_t stop_attributes = dd_attribute_null();
   if (overrides == "stop" || overrides == "both") {
@@ -1328,7 +1329,7 @@ TEST_CASE("dd_rum stop resource trace context precedence", "[unit][rum][c-api]")
         true,
         0,
         &stop_attributes,
-        provide_stop ? &stop_context : nullptr
+        provide_stop ? &*stop_context : nullptr
     );
   } else {
     dd_rum_stop_resource_with_trace_context(
@@ -1338,13 +1339,11 @@ TEST_CASE("dd_rum stop resource trace context precedence", "[unit][rum][c-api]")
         10,
         DD_RUM_RESOURCE_TYPE_FETCH,
         &stop_attributes,
-        provide_stop ? &stop_context : nullptr
+        provide_stop ? &*stop_context : nullptr
     );
   }
   dd_attribute_free(&stop_attributes);
-  stop_trace_id.assign(stop_trace_id.size(), 'x');
-  stop_span_id.assign(stop_span_id.size(), 'x');
-  stop_parent_id.assign(stop_parent_id.size(), 'x');
+  stop_context.reset();
   dd_core_stop(core);
   const auto events = MergeJsonArrays(test.client.requests);
   dd_rum_destroy(rum);

@@ -20,9 +20,16 @@ struct dd_http_headers {
       : headers(std::move(in_headers)) {}
 };
 
+struct dd_resource_trace_context {
+  const datadog::ResourceTraceContext value;
+
+  explicit dd_resource_trace_context(datadog::ResourceTraceContext context)
+      : value(std::move(context)) {}
+};
+
 struct dd_request_trace {
   const dd_http_headers headers;
-  const std::optional<datadog::ResourceTraceContext> trace_context;
+  const std::optional<dd_resource_trace_context> trace_context;
 
   explicit dd_request_trace(datadog::RequestTrace&& request_trace)
       : headers(std::move(request_trace.headers)),

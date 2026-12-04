@@ -60,12 +60,12 @@ TEST_CASE("dd_network_adapter instrumentation", "[unit][tracing][c-api]") {
   SECTION("M return context matching headers W host is configured") {
     const auto instrumentation = instrument(adapter.get());
     REQUIRE(instrumentation);
-    dd_resource_trace_context_t context{};
-    REQUIRE(dd_request_trace_get_trace_context(instrumentation.get(), &context));
-    REQUIRE(context.trace_id);
-    REQUIRE(context.span_id);
-    REQUIRE(context.parent_span_id == nullptr);
-    REQUIRE(context.rule_psr == 1.0);
+    const auto* context = dd_request_trace_get_trace_context(instrumentation.get());
+    REQUIRE(context);
+    REQUIRE(dd_resource_trace_context_get_trace_id(context));
+    REQUIRE(dd_resource_trace_context_get_span_id(context));
+    REQUIRE(dd_resource_trace_context_get_parent_span_id(context) == nullptr);
+    REQUIRE(dd_resource_trace_context_get_rule_psr(context) == 1.0);
     const auto* headers = dd_request_trace_get_headers(instrumentation.get());
     REQUIRE(headers);
     std::map<std::string_view, std::string> values;
@@ -74,8 +74,14 @@ TEST_CASE("dd_network_adapter instrumentation", "[unit][tracing][c-api]") {
       REQUIRE(dd_http_headers_get(headers, i, &header));
       values.emplace(header.name, header.value);
     }
-    REQUIRE(values.at("traceparent").substr(3, 32) == context.trace_id);
-    REQUIRE(values.at("x-datadog-parent-id") == context.span_id);
+    REQUIRE(
+        values.at("traceparent").substr(3, 32) ==
+        dd_resource_trace_context_get_trace_id(context)
+    );
+    REQUIRE(
+        values.at("x-datadog-parent-id") ==
+        dd_resource_trace_context_get_span_id(context)
+    );
   }
 
   SECTION("M return empty instrumentation W host is not configured") {
@@ -89,12 +95,7 @@ TEST_CASE("dd_network_adapter instrumentation", "[unit][tracing][c-api]") {
     REQUIRE(
         dd_http_headers_count(dd_request_trace_get_headers(instrumentation.get())) == 0
     );
-    dd_resource_trace_context_t context{};
-    REQUIRE_FALSE(dd_request_trace_get_trace_context(instrumentation.get(), &context));
-    REQUIRE(context.trace_id == nullptr);
-    REQUIRE(context.span_id == nullptr);
-    REQUIRE(context.parent_span_id == nullptr);
-    REQUIRE(context.rule_psr == 0.0);
+    REQUIRE(dd_request_trace_get_trace_context(instrumentation.get()) == nullptr);
   }
 
   SECTION("M return null W URL cannot provide a hostname") {
@@ -114,8 +115,7 @@ TEST_CASE("dd_network_adapter instrumentation", "[unit][tracing][c-api]") {
     REQUIRE(
         dd_http_headers_count(dd_request_trace_get_headers(instrumentation.get())) == 0
     );
-    dd_resource_trace_context_t context{};
-    REQUIRE_FALSE(dd_request_trace_get_trace_context(instrumentation.get(), &context));
+    REQUIRE(dd_request_trace_get_trace_context(instrumentation.get()) == nullptr);
   }
 
   SECTION("M return empty instrumentation W Core is destroyed") {
@@ -126,21 +126,23 @@ TEST_CASE("dd_network_adapter instrumentation", "[unit][tracing][c-api]") {
     REQUIRE(
         dd_http_headers_count(dd_request_trace_get_headers(instrumentation.get())) == 0
     );
-    dd_resource_trace_context_t context{};
-    REQUIRE_FALSE(dd_request_trace_get_trace_context(instrumentation.get(), &context));
+    REQUIRE(dd_request_trace_get_trace_context(instrumentation.get()) == nullptr);
   }
 
   SECTION("M retain instrumentation W adapter and Core are destroyed") {
     const auto instrumentation = instrument(adapter.get());
     REQUIRE(instrumentation);
-    dd_resource_trace_context_t context{};
-    REQUIRE(dd_request_trace_get_trace_context(instrumentation.get(), &context));
-    const std::string expected_span_id = context.span_id;
+    const auto* context = dd_request_trace_get_trace_context(instrumentation.get());
+    REQUIRE(context);
+    const std::string expected_span_id = dd_resource_trace_context_get_span_id(context);
     const auto* headers = dd_request_trace_get_headers(instrumentation.get());
     adapter.reset();
     rum.reset();
     core.reset();
-    REQUIRE(std::string_view(context.span_id) == expected_span_id);
+    REQUIRE(
+        std::string_view(dd_resource_trace_context_get_span_id(context)) ==
+        expected_span_id
+    );
     bool found_span_id = false;
     for (size_t i = 0; i < dd_http_headers_count(headers); ++i) {
       dd_http_header_t header{};
@@ -156,10 +158,11 @@ TEST_CASE("dd_network_adapter instrumentation", "[unit][tracing][c-api]") {
   SECTION("M pass returned context to RUM W resource is started") {
     auto instrumentation = instrument(adapter.get());
     REQUIRE(instrumentation);
-    dd_resource_trace_context_t context{};
-    REQUIRE(dd_request_trace_get_trace_context(instrumentation.get(), &context));
-    const std::string expected_trace_id = context.trace_id;
-    const std::string expected_span_id = context.span_id;
+    const auto* context = dd_request_trace_get_trace_context(instrumentation.get());
+    REQUIRE(context);
+    const std::string expected_trace_id =
+        dd_resource_trace_context_get_trace_id(context);
+    const std::string expected_span_id = dd_resource_trace_context_get_span_id(context);
     dd_rum_start_view(rum.get(), "view", "", nullptr);
     dd_rum_start_resource_with_trace_context(
         rum.get(),
@@ -167,7 +170,7 @@ TEST_CASE("dd_network_adapter instrumentation", "[unit][tracing][c-api]") {
         DD_RUM_RESOURCE_METHOD_GET,
         "https://example.com",
         nullptr,
-        &context
+        context
     );
     instrumentation.reset();
     dd_rum_stop_resource(
@@ -199,8 +202,7 @@ TEST_CASE("dd_network_adapter instrumentation", "[unit][tracing][c-api]") {
     const auto count =
         dd_http_headers_count(dd_request_trace_get_headers(instrumentation.get()));
     REQUIRE((count == 0) == (policy == DD_TRACE_INJECTION_POLICY_SAMPLED));
-    dd_resource_trace_context_t context{};
-    REQUIRE_FALSE(dd_request_trace_get_trace_context(instrumentation.get(), &context));
+    REQUIRE(dd_request_trace_get_trace_context(instrumentation.get()) == nullptr);
   }
 }
 
@@ -208,12 +210,10 @@ TEST_CASE("dd_network_adapter null safety", "[unit][tracing][c-api]") {
   REQUIRE(dd_network_adapter_trace_for_url(nullptr, "https://example.com") == nullptr);
   REQUIRE(dd_network_adapter_trace_for_hostname(nullptr, "example.com") == nullptr);
   REQUIRE(dd_request_trace_get_headers(nullptr) == nullptr);
-  dd_resource_trace_context_t context{"trace", "span", "parent", 1.0};
-  REQUIRE_FALSE(dd_request_trace_get_trace_context(nullptr, &context));
-  REQUIRE(context.trace_id == nullptr);
-  REQUIRE(context.span_id == nullptr);
-  REQUIRE(context.parent_span_id == nullptr);
-  REQUIRE(context.rule_psr == 0.0);
-  REQUIRE_FALSE(dd_request_trace_get_trace_context(nullptr, nullptr));
+  REQUIRE(dd_request_trace_get_trace_context(nullptr) == nullptr);
+  REQUIRE(dd_resource_trace_context_get_trace_id(nullptr) == nullptr);
+  REQUIRE(dd_resource_trace_context_get_span_id(nullptr) == nullptr);
+  REQUIRE(dd_resource_trace_context_get_parent_span_id(nullptr) == nullptr);
+  REQUIRE(dd_resource_trace_context_get_rule_psr(nullptr) == 0.0);
   dd_request_trace_destroy(nullptr);
 }

@@ -40,12 +40,12 @@ static void extract_resource_trace_attributes(
   const auto& trace_context =
       stop_trace_context ? stop_trace_context : start_trace_context;
   if (trace_context) {
-    dd.trace_id = trace_context->trace_id;
-    dd.span_id = trace_context->span_id;
-    if (trace_context->parent_span_id) {
-      dd.parent_span_id = *trace_context->parent_span_id;
+    dd.trace_id = trace_context->GetTraceID();
+    dd.span_id = trace_context->GetSpanID();
+    if (trace_context->GetParentSpanID()) {
+      dd.parent_span_id = *trace_context->GetParentSpanID();
     }
-    dd.rule_psr = static_cast<float>(trace_context->rule_psr);
+    dd.rule_psr = static_cast<float>(trace_context->GetRulePSR());
   }
 
   auto extract_string = [&](std::string_view key, OmitIfEmpty<std::string>& field) {
