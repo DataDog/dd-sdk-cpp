@@ -7,8 +7,11 @@
 #pragma once
 
 #include <memory>
+#include <optional>
+#include <string_view>
 
 #include "datadog/api.hpp"
+#include "datadog/network_instrumentation.hpp"
 
 namespace datadog {
 
@@ -33,6 +36,13 @@ class NetworkAdapter {
 
   /** Releases this handle's reference to the implementation. */
   DATADOG_API ~NetworkAdapter();
+
+  DATADOG_API std::optional<NetworkInstrumentation> InstrumentationForUrl(
+      std::string_view url
+  );
+
+  DATADOG_API NetworkInstrumentation
+  InstrumentationForHostname(std::string_view hostname);
 
  private:
   NetworkAdapter(const NetworkAdapter&) = delete;

@@ -36,4 +36,36 @@ void dd_http_headers_destroy(dd_http_headers_t* headers) {
   // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
   delete headers;
 }
+
+const dd_http_headers_t* dd_network_instrumentation_get_headers(
+    const dd_network_instrumentation_t* instrumentation
+) {
+  return instrumentation ? &instrumentation->headers : nullptr;
+}
+
+bool dd_network_instrumentation_get_trace_context(
+    const dd_network_instrumentation_t* instrumentation,
+    dd_resource_trace_context_t* out_context
+) {
+  if (!out_context) {
+    return false;
+  }
+  *out_context = {};
+  if (!instrumentation || !instrumentation->trace_context) {
+    return false;
+  }
+  const auto& context = *instrumentation->trace_context;
+  *out_context = {
+      context.trace_id.c_str(),
+      context.span_id.c_str(),
+      context.parent_span_id ? context.parent_span_id->c_str() : nullptr,
+      context.rule_psr
+  };
+  return true;
+}
+
+void dd_network_instrumentation_destroy(dd_network_instrumentation_t* instrumentation) {
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+  delete instrumentation;
+}
 }

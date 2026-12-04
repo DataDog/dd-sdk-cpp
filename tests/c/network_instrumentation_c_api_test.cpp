@@ -67,3 +67,25 @@ TEST_CASE("dd_http_headers", "[unit][tracing][c-api]") {
     REQUIRE(std::string_view(header.value) == expected);
   }
 }
+
+TEST_CASE("dd_network_instrumentation context", "[unit][tracing][c-api]") {
+  std::unique_ptr<
+      dd_network_instrumentation_t,
+      decltype(&dd_network_instrumentation_destroy)>
+      owner(
+          std::make_unique<dd_network_instrumentation>(
+              datadog::NetworkInstrumentation{
+                  {}, datadog::ResourceTraceContext{"trace", "span", "parent", 0.5}
+              }
+          )
+              .release(),
+          dd_network_instrumentation_destroy
+      );
+  dd_resource_trace_context_t context{};
+  REQUIRE(dd_network_instrumentation_get_trace_context(owner.get(), &context));
+  REQUIRE(std::string_view(context.trace_id) == "trace");
+  REQUIRE(std::string_view(context.span_id) == "span");
+  REQUIRE(std::string_view(context.parent_span_id) == "parent");
+  REQUIRE(context.rule_psr == 0.5);
+  REQUIRE_FALSE(dd_network_instrumentation_get_trace_context(owner.get(), nullptr));
+}

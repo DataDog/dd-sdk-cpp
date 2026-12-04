@@ -8,6 +8,7 @@
 #define DATADOG_INCLUDE_NETWORK_ADAPTER_H
 
 #include "datadog/api.h"
+#include "datadog/network_instrumentation.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -17,6 +18,15 @@ extern "C" {
  * Opaque handle that owns a reference to a network adapter implementation.
  */
 typedef struct dd_network_adapter dd_network_adapter_t;
+
+DATADOG_API dd_network_instrumentation_t* dd_network_adapter_instrumentation_for_url(
+    const dd_network_adapter_t* adapter, const char* url
+);
+
+DATADOG_API dd_network_instrumentation_t*
+dd_network_adapter_instrumentation_for_hostname(
+    const dd_network_adapter_t* adapter, const char* hostname
+);
 
 /**
  * Releases the network adapter handle. If `adapter` is NULL, has no effect.
