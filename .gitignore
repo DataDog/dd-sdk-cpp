@@ -1,5 +1,6 @@
 build/
 build-i386/
+build-bench/
 install/
 llvm-tools/
 Testing/
