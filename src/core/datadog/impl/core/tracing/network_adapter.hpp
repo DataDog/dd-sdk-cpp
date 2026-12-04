@@ -24,7 +24,7 @@ namespace datadog::impl {
 
 class NetworkAdapter {
  public:
-  using NetworkInstrumentation = datadog::NetworkInstrumentation;
+  using RequestTrace = datadog::RequestTrace;
 
   NetworkAdapter(
       TraceInjectionPolicy policy,
@@ -44,9 +44,9 @@ class NetworkAdapter {
    */
   static std::optional<std::string> ExtractHostname(std::string_view url);
 
-  std::optional<NetworkInstrumentation> InstrumentationForUrl(std::string_view url);
+  std::optional<RequestTrace> TraceForUrl(std::string_view url);
 
-  NetworkInstrumentation InstrumentationForHostname(std::string_view hostname);
+  RequestTrace TraceForHostname(std::string_view hostname);
 
  private:
   static constexpr std::string_view RUM_ORIGIN = "rum";

@@ -46,7 +46,7 @@ TEST_CASE("NetworkAdapter resource trace context", "[unit][tracing]") {
 
   SECTION("M return trace context matching headers W request is sampled") {
     auto adapter = make_adapter(TraceInjectionPolicy::All, 50.0F);
-    const auto instrumentation = adapter->InstrumentationForHostname("example.com");
+    const auto instrumentation = adapter->TraceForHostname("example.com");
     REQUIRE(instrumentation.trace_context);
     const auto& trace_context = *instrumentation.trace_context;
     REQUIRE(trace_context.rule_psr == 0.5);
@@ -68,7 +68,7 @@ TEST_CASE("NetworkAdapter resource trace context", "[unit][tracing]") {
     const auto policy =
         GENERATE(TraceInjectionPolicy::All, TraceInjectionPolicy::Sampled);
     auto adapter = make_adapter(policy, 0.0F);
-    const auto instrumentation = adapter->InstrumentationForHostname("example.com");
+    const auto instrumentation = adapter->TraceForHostname("example.com");
     REQUIRE_FALSE(instrumentation.trace_context);
     REQUIRE(
         instrumentation.headers.empty() == (policy == TraceInjectionPolicy::Sampled)
@@ -77,7 +77,7 @@ TEST_CASE("NetworkAdapter resource trace context", "[unit][tracing]") {
 
   SECTION("M return no instrumentation W host does not match") {
     auto adapter = make_adapter(TraceInjectionPolicy::All, 100.0F);
-    const auto instrumentation = adapter->InstrumentationForHostname("other.com");
+    const auto instrumentation = adapter->TraceForHostname("other.com");
     REQUIRE(instrumentation.headers.empty());
     REQUIRE_FALSE(instrumentation.trace_context);
   }

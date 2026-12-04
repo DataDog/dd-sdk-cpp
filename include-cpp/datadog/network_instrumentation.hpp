@@ -192,7 +192,7 @@ struct ResourceTraceContext {
   double rule_psr;
 };
 
-struct NetworkInstrumentation {
+struct RequestTrace {
   std::vector<HttpHeader> headers;
   std::optional<ResourceTraceContext> trace_context;
 };

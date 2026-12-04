@@ -19,12 +19,11 @@ extern "C" {
  */
 typedef struct dd_network_adapter dd_network_adapter_t;
 
-DATADOG_API dd_network_instrumentation_t* dd_network_adapter_instrumentation_for_url(
+DATADOG_API dd_request_trace_t* dd_network_adapter_trace_for_url(
     const dd_network_adapter_t* adapter, const char* url
 );
 
-DATADOG_API dd_network_instrumentation_t*
-dd_network_adapter_instrumentation_for_hostname(
+DATADOG_API dd_request_trace_t* dd_network_adapter_trace_for_hostname(
     const dd_network_adapter_t* adapter, const char* hostname
 );
 

@@ -35,11 +35,9 @@ TEST_CASE("NetworkAdapter public instrumentation", "[unit][tracing][cpp-api]") {
 
   auto instrument = [&](const std::shared_ptr<datadog::NetworkAdapter>& target) {
     if (use_url) {
-      return target->InstrumentationForUrl("https://example.com:443/path?foo=bar");
+      return target->TraceForUrl("https://example.com:443/path?foo=bar");
     }
-    return std::optional<NetworkInstrumentation>{
-        target->InstrumentationForHostname("example.com")
-    };
+    return std::optional<RequestTrace>{target->TraceForHostname("example.com")};
   };
 
   SECTION("M return context matching headers W host is configured") {
@@ -59,10 +57,8 @@ TEST_CASE("NetworkAdapter public instrumentation", "[unit][tracing][cpp-api]") {
 
   SECTION("M return empty instrumentation W host is not configured") {
     const auto instrumentation =
-        use_url ? adapter->InstrumentationForUrl("https://other.com/path")
-                : std::optional<NetworkInstrumentation>{
-                      adapter->InstrumentationForHostname("other.com")
-                  };
+        use_url ? adapter->TraceForUrl("https://other.com/path")
+                : std::optional<RequestTrace>{adapter->TraceForHostname("other.com")};
     REQUIRE(instrumentation);
     REQUIRE(instrumentation->headers.empty());
     REQUIRE_FALSE(instrumentation->trace_context);
@@ -70,7 +66,7 @@ TEST_CASE("NetworkAdapter public instrumentation", "[unit][tracing][cpp-api]") {
 
   SECTION("M return no URL result W URL cannot provide a hostname") {
     const auto* url = GENERATE("", "not a URL", "https:///path");
-    REQUIRE_FALSE(adapter->InstrumentationForUrl(url));
+    REQUIRE_FALSE(adapter->TraceForUrl(url));
   }
 
   SECTION("M return empty instrumentation W Core is stopped") {
@@ -157,8 +153,8 @@ TEST_CASE("NetworkAdapter no-op instrumentation", "[unit][tracing][cpp-api]") {
   auto core = Core::Create(config, TrackingConsent::Granted);
   auto adapter = core->CreateNetworkAdapter(TraceInjectionPolicy::All, 100.0F);
   REQUIRE(adapter);
-  const auto instrumentation = adapter->InstrumentationForHostname("example.com");
+  const auto instrumentation = adapter->TraceForHostname("example.com");
   REQUIRE(instrumentation.headers.empty());
   REQUIRE_FALSE(instrumentation.trace_context);
-  REQUIRE_FALSE(adapter->InstrumentationForUrl("https://example.com"));
+  REQUIRE_FALSE(adapter->TraceForUrl("https://example.com"));
 }

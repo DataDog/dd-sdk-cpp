@@ -19,22 +19,18 @@ NetworkAdapter::NetworkAdapter(
 
 NetworkAdapter::~NetworkAdapter() = default;
 
-std::optional<NetworkInstrumentation> NetworkAdapter::InstrumentationForUrl(
-    std::string_view url
-) {
+std::optional<RequestTrace> NetworkAdapter::TraceForUrl(std::string_view url) {
   if (!_impl) {
     return std::nullopt;
   }
-  return _impl->InstrumentationForUrl(url);
+  return _impl->TraceForUrl(url);
 }
 
-NetworkInstrumentation NetworkAdapter::InstrumentationForHostname(
-    std::string_view hostname
-) {
+RequestTrace NetworkAdapter::TraceForHostname(std::string_view hostname) {
   if (!_impl) {
     return {};
   }
-  return _impl->InstrumentationForHostname(hostname);
+  return _impl->TraceForHostname(hostname);
 }
 
 }  // namespace datadog

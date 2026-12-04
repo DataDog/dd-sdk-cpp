@@ -148,20 +148,17 @@ typedef struct dd_resource_trace_context {
   double rule_psr;
 } dd_resource_trace_context_t;
 
-typedef struct dd_network_instrumentation dd_network_instrumentation_t;
+typedef struct dd_request_trace dd_request_trace_t;
 
-DATADOG_API const dd_http_headers_t* dd_network_instrumentation_get_headers(
-    const dd_network_instrumentation_t* instrumentation
+DATADOG_API const dd_http_headers_t* dd_request_trace_get_headers(
+    const dd_request_trace_t* request_trace
 );
 
-DATADOG_API bool dd_network_instrumentation_get_trace_context(
-    const dd_network_instrumentation_t* instrumentation,
-    dd_resource_trace_context_t* out_context
+DATADOG_API bool dd_request_trace_get_trace_context(
+    const dd_request_trace_t* request_trace, dd_resource_trace_context_t* out_context
 );
 
-DATADOG_API void dd_network_instrumentation_destroy(
-    dd_network_instrumentation_t* instrumentation
-);
+DATADOG_API void dd_request_trace_destroy(dd_request_trace_t* request_trace);
 
 /**
  * Policy for trace injection HTTP headers.

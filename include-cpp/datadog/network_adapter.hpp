@@ -37,12 +37,9 @@ class NetworkAdapter {
   /** Releases this handle's reference to the implementation. */
   DATADOG_API ~NetworkAdapter();
 
-  DATADOG_API std::optional<NetworkInstrumentation> InstrumentationForUrl(
-      std::string_view url
-  );
+  DATADOG_API std::optional<RequestTrace> TraceForUrl(std::string_view url);
 
-  DATADOG_API NetworkInstrumentation
-  InstrumentationForHostname(std::string_view hostname);
+  DATADOG_API RequestTrace TraceForHostname(std::string_view hostname);
 
  private:
   NetworkAdapter(const NetworkAdapter&) = delete;

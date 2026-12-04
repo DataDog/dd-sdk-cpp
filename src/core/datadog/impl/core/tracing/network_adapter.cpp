@@ -71,15 +71,16 @@ std::unique_ptr<ISampler> NetworkAdapter::GetSampler(
   return std::make_unique<RandomSampler>(_sample_rate);
 }
 
-std::optional<NetworkAdapter::NetworkInstrumentation>
-NetworkAdapter::InstrumentationForUrl(std::string_view url) {
+std::optional<NetworkAdapter::RequestTrace> NetworkAdapter::TraceForUrl(
+    std::string_view url
+) {
   if (auto hostname = NetworkAdapter::ExtractHostname(url)) {
-    return InstrumentationForHostname(*hostname);
+    return TraceForHostname(*hostname);
   }
   return std::nullopt;
 }
 
-NetworkAdapter::NetworkInstrumentation NetworkAdapter::InstrumentationForHostname(
+NetworkAdapter::RequestTrace NetworkAdapter::TraceForHostname(
     [[maybe_unused]] std::string_view hostname
 ) {
   const auto state = _state.lock();

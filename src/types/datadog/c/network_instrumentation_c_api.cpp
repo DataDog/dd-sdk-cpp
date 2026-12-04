@@ -37,24 +37,23 @@ void dd_http_headers_destroy(dd_http_headers_t* headers) {
   delete headers;
 }
 
-const dd_http_headers_t* dd_network_instrumentation_get_headers(
-    const dd_network_instrumentation_t* instrumentation
+const dd_http_headers_t* dd_request_trace_get_headers(
+    const dd_request_trace_t* request_trace
 ) {
-  return instrumentation ? &instrumentation->headers : nullptr;
+  return request_trace ? &request_trace->headers : nullptr;
 }
 
-bool dd_network_instrumentation_get_trace_context(
-    const dd_network_instrumentation_t* instrumentation,
-    dd_resource_trace_context_t* out_context
+bool dd_request_trace_get_trace_context(
+    const dd_request_trace_t* request_trace, dd_resource_trace_context_t* out_context
 ) {
   if (!out_context) {
     return false;
   }
   *out_context = {};
-  if (!instrumentation || !instrumentation->trace_context) {
+  if (!request_trace || !request_trace->trace_context) {
     return false;
   }
-  const auto& context = *instrumentation->trace_context;
+  const auto& context = *request_trace->trace_context;
   *out_context = {
       context.trace_id.c_str(),
       context.span_id.c_str(),
@@ -64,8 +63,8 @@ bool dd_network_instrumentation_get_trace_context(
   return true;
 }
 
-void dd_network_instrumentation_destroy(dd_network_instrumentation_t* instrumentation) {
+void dd_request_trace_destroy(dd_request_trace_t* request_trace) {
   // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-  delete instrumentation;
+  delete request_trace;
 }
 }

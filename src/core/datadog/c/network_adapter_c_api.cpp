@@ -16,28 +16,26 @@
 
 extern "C" {
 
-dd_network_instrumentation_t* dd_network_adapter_instrumentation_for_url(
+dd_request_trace_t* dd_network_adapter_trace_for_url(
     const dd_network_adapter_t* adapter, const char* url
 ) {
   if (!adapter || !adapter->impl || !url) {
     return nullptr;
   }
-  auto instrumentation = adapter->impl->InstrumentationForUrl(url);
-  if (!instrumentation) {
+  auto request_trace = adapter->impl->TraceForUrl(url);
+  if (!request_trace) {
     return nullptr;
   }
-  return new dd_network_instrumentation(std::move(*instrumentation));
+  return new dd_request_trace(std::move(*request_trace));
 }
 
-dd_network_instrumentation_t* dd_network_adapter_instrumentation_for_hostname(
+dd_request_trace_t* dd_network_adapter_trace_for_hostname(
     const dd_network_adapter_t* adapter, const char* hostname
 ) {
   if (!adapter || !adapter->impl || !hostname) {
     return nullptr;
   }
-  return new dd_network_instrumentation(
-      adapter->impl->InstrumentationForHostname(hostname)
-  );
+  return new dd_request_trace(adapter->impl->TraceForHostname(hostname));
 }
 
 void dd_network_adapter_destroy(dd_network_adapter_t* adapter) { delete adapter; }
