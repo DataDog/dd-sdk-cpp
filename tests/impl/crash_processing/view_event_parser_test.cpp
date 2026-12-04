@@ -61,6 +61,11 @@ TEST_CASE("RumViewEventParser", "[unit][crash_reporting]") {
       ev.session.has_replay = true;
     }
 
+    auto with_session_timeseries = GENERATE(false, true);
+    if (with_session_timeseries) {
+      ev.session.has_timeseries = true;
+    }
+
     auto view_name =
         GENERATE(as<std::string_view>(), "", "My View", "My\n\"View\"\\🙂\u0007!!");
     ev.view.name = view_name;
@@ -107,6 +112,7 @@ TEST_CASE("RumViewEventParser", "[unit][crash_reporting]") {
     REQUIRE(parser.values.session_id == session_id);
     REQUIRE(parser.values.session_type == session_type);
     REQUIRE(parser.values.session_has_replay == with_session_replay);
+    REQUIRE(parser.values.session_has_timeseries == with_session_timeseries);
     REQUIRE(parser.values.view_id == view_id);
     REQUIRE(parser.values.view_url == view_url);
     REQUIRE(parser.values.view_name == view_name);

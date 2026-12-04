@@ -22,10 +22,10 @@
 
 #include "datadog/impl/core/context.hpp"
 #include "datadog/impl/rum/timeseries/buffer.hpp"
-#include "datadog/impl/rum/timeseries/collected_session_registry.hpp"
 #include "datadog/impl/rum/timeseries/data_points_reader.hpp"
 #include "datadog/impl/rum/timeseries/event_factory.hpp"
 #include "datadog/impl/rum/timeseries/pipeline.hpp"
+#include "datadog/impl/rum/timeseries/session_registry.hpp"
 
 #include "mock/clock.hpp"
 #include "support/context.hpp"
