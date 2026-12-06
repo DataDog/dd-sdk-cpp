@@ -89,7 +89,7 @@ std::string MockFilesystem::GetBasename(const std::string& normalized_path) {
   return normalized_path.substr(pos + 1);
 }
 
-FilesystemResult MockFilesystem::CreateDirectory(const PlatformPath& path) {
+FilesystemResult MockFilesystem::MakeDirectory(const PlatformPath& path) {
   const std::string normalized_path = NormalizePath(path);
   std::lock_guard lock(_mutex);
 
@@ -713,7 +713,7 @@ FilesystemResult MockFilesystem::Rename(
   return FilesystemResult::OK;
 }
 
-FilesystemResult MockFilesystem::ReplaceFile(
+FilesystemResult MockFilesystem::ReplaceFileAtomically(
     const PlatformPath& src, const PlatformPath& dst
 ) {
   const std::string normalized_src = NormalizePath(src);

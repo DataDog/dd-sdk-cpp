@@ -89,7 +89,7 @@ class FilesystemWrapper {
   };
 
   // Wrappers for IFilesystem methods
-  FilesystemResult CreateDirectory(const char* path);
+  FilesystemResult MakeDirectory(const char* path);
   FilesystemResult ListFiles(const char* path, std::vector<std::string>& out_names);
   FilesystemResult ListSubdirectories(
       const char* path, std::vector<std::string>& out_names
@@ -100,7 +100,7 @@ class FilesystemWrapper {
   FilesystemResult Delete(const char* path);
   FilesystemResult DeleteDirectory(const char* path);
   FilesystemResult Rename(const char* src, const char* dst);
-  FilesystemResult ReplaceFile(const char* src, const char* dst);
+  FilesystemResult ReplaceFileAtomically(const char* src, const char* dst);
 };
 
 }  // namespace datadog::impl

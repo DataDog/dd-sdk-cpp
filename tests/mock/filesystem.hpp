@@ -33,7 +33,7 @@ class MockFilesystem : public impl::IFilesystem {
    */
   enum class FailureFlags : uint8_t {
     Stat = (1 << 0),    // GetFileSize will fail for the target file
-    Mkdir = (1 << 1),   // CreateDirectory will fail with target dir as parent
+    Mkdir = (1 << 1),   // MakeDirectory will fail with target dir as parent
     Ls = (1 << 2),      // ListFiles and ListSubdirectories will fail in target dir
     Open = (1 << 3),    // OpenForRead and OpenForWrite will fail on file; in target dir
     IO = (1 << 4),      // Read and Write will fail on handles opened for this file
@@ -114,7 +114,7 @@ class MockFilesystem : public impl::IFilesystem {
 
  public:
   // IFilesystem interface
-  impl::FilesystemResult CreateDirectory(const impl::PlatformPath& path) override;
+  impl::FilesystemResult MakeDirectory(const impl::PlatformPath& path) override;
   impl::FilesystemResult ListFiles(
       const impl::PlatformPath& path, std::vector<std::string>& out_names
   ) override;
@@ -138,7 +138,7 @@ class MockFilesystem : public impl::IFilesystem {
   impl::FilesystemResult Rename(
       const impl::PlatformPath& src, const impl::PlatformPath& dst
   ) override;
-  impl::FilesystemResult ReplaceFile(
+  impl::FilesystemResult ReplaceFileAtomically(
       const impl::PlatformPath& src, const impl::PlatformPath& dst
   ) override;
 

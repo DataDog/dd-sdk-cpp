@@ -63,11 +63,11 @@ FilesystemResult File::Close() {
 
 FilesystemWrapper::FilesystemWrapper(IFilesystem& in_fs) : _fs(in_fs) {}
 
-FilesystemResult FilesystemWrapper::CreateDirectory(const char* path) {
+FilesystemResult FilesystemWrapper::MakeDirectory(const char* path) {
   if (!_path.Encode(path)) {
     return FilesystemResult::PathEncodingFailed;
   }
-  return _fs.CreateDirectory(_path);
+  return _fs.MakeDirectory(_path);
 }
 
 FilesystemResult FilesystemWrapper::ListFiles(
@@ -151,7 +151,9 @@ FilesystemResult FilesystemWrapper::Rename(const char* src, const char* dst) {
   return _fs.Rename(src_path, dst_path);
 }
 
-FilesystemResult FilesystemWrapper::ReplaceFile(const char* src, const char* dst) {
+FilesystemResult FilesystemWrapper::ReplaceFileAtomically(
+    const char* src, const char* dst
+) {
   PlatformPath& src_path = _path;
   PlatformPath dst_path;
   if (!src_path.Encode(src)) {
@@ -160,7 +162,7 @@ FilesystemResult FilesystemWrapper::ReplaceFile(const char* src, const char* dst
   if (!dst_path.Encode(dst)) {
     return FilesystemResult::PathEncodingFailed;
   }
-  return _fs.ReplaceFile(src_path, dst_path);
+  return _fs.ReplaceFileAtomically(src_path, dst_path);
 }
 
 }  // namespace datadog::impl

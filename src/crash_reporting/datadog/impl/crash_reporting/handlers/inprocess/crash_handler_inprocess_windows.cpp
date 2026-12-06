@@ -82,12 +82,14 @@ static void write_modules(HANDLE file) {
     return;
   }
 
-  // Module32First/Module32Next iterate through modules in the snapshot, populating a
-  // MODULEENTRY32 struct for each: we must set dwSize before calling Module32First
-  MODULEENTRY32 me;
+  // Module32FirstW/Module32NextW iterate through modules in the snapshot, populating a
+  // MODULEENTRY32W struct for each: we must set dwSize before calling Module32FirstW.
+  // We use the W variants explicitly so that the code is the same whether or not
+  // UNICODE is defined.
+  MODULEENTRY32W me;
   me.dwSize = sizeof(me);
 
-  if (!Module32First(snapshot, &me)) {
+  if (!::Module32FirstW(snapshot, &me)) {
     // Failed to enumerate modules; silently return (best-effort crash handling)
     CloseHandle(snapshot);
     return;
@@ -95,12 +97,31 @@ static void write_modules(HANDLE file) {
 
   // Iterate through all loaded modules, writing their address ranges and paths
   do {
-    // Each MODULEENTRY32 contains:
+    // Each MODULEENTRY32W contains:
     // - modBaseAddr: base address where the module is loaded in virtual memory
     // - modBaseSize: size of the module in bytes
-    // - szExePath: full path to the PE executable/DLL file
+    // - szExePath: full path to the PE executable/DLL file, as UTF-16
     const uintptr_t base_addr = reinterpret_cast<uintptr_t>(me.modBaseAddr);
     const uintptr_t end_addr = base_addr + me.modBaseSize;
+
+    // Convert the path to UTF-8 for the crash report. Each UTF-16 code unit encodes to
+    // at most 3 UTF-8 bytes, so this buffer fits any MAX_PATH path. Converting into a
+    // caller-provided buffer doesn't allocate.
+    char path_utf8[MAX_PATH * 3];
+    const int path_len = ::WideCharToMultiByte(
+        CP_UTF8,
+        0,
+        me.szExePath,
+        -1,
+        path_utf8,
+        static_cast<int>(sizeof(path_utf8)),
+        nullptr,
+        nullptr
+    );
+    if (path_len == 0) {
+      // Conversion failed; record the module with an empty path rather than skip it
+      path_utf8[0] = '\0';
+    }
 
     // Retrieve build ID from cache
     const char* build_id = FindCachedBuildId(base_addr);
@@ -110,10 +131,10 @@ static void write_modules(HANDLE file) {
         file,
         static_cast<uint64_t>(base_addr),
         static_cast<uint64_t>(end_addr),
-        me.szExePath,
+        path_utf8,
         build_id
     );
-  } while (Module32Next(snapshot, &me));
+  } while (::Module32NextW(snapshot, &me));
 
   // Clean up the snapshot handle
   CloseHandle(snapshot);
