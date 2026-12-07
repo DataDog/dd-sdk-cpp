@@ -14,6 +14,7 @@
 #include "datadog/uuid.hpp"
 
 #include "datadog/impl/core/feature_message.hpp"
+#include "datadog/impl/core/tracing/network_adapter.hpp"
 
 #include "mock/clock.hpp"
 #include "mock/feature.hpp"
@@ -23,6 +24,7 @@
 #include "support/catch.hpp"
 #include "support/core.hpp"
 #include "support/diagnostics.hpp"
+#include "support/request_trace.hpp"
 #include "support/threading.hpp"
 
 using namespace datadog;
@@ -90,6 +92,32 @@ TEST_CASE("Core network adapters", "[unit][core][tracing]") {
 
     REQUIRE(first.expired());
     REQUIRE(second.expired());
+  }
+
+  SECTION("M share generators W adapters are created") {
+    REQUIRE(test.core.RegisterFeature(std::make_shared<TestFeature>()));
+    REQUIRE(test.core.Start());
+    auto create_adapter = [&] {
+      return test.core.CreateNetworkAdapter(
+          TraceInjectionPolicy::All,
+          100.0F,
+          FirstPartyHosts(std::vector<std::string>{"example.com"})
+      );
+    };
+    auto first = create_adapter();
+    auto second = create_adapter();
+    RequireRequestTrace(
+        first->TraceForHostname("example.com"), ExpectedMockRequestTrace()
+    );
+    RequireRequestTrace(
+        first->TraceForHostname("example.com"), ExpectedMockRequestTrace(1)
+    );
+    RequireRequestTrace(
+        second->TraceForHostname("example.com"), ExpectedMockRequestTrace(2)
+    );
+    RequireRequestTrace(
+        first->TraceForHostname("example.com"), ExpectedMockRequestTrace(3)
+    );
   }
 
   SECTION("M release sampling provider W an adapter outlives Core") {
