@@ -23,8 +23,8 @@ using datadog::UUID;
 using namespace datadog::impl;
 
 TEST_CASE("NetworkAdapter resource trace context", "[unit][tracing]") {
-  MockClock clock;
-  clock.FreezeAtMilliseconds(1700000000000);
+  auto clock = std::make_shared<MockClock>();
+  clock->FreezeAtMilliseconds(1700000000000);
   auto state = std::make_shared<NetworkAdapterState>(
       true, true, TrackingConsent::Granted, "", ""
   );
@@ -39,8 +39,8 @@ TEST_CASE("NetworkAdapter resource trace context", "[unit][tracing]") {
         std::nullopt,
         state,
         DiagnosticLogger{},
-        std::make_unique<DefaultTraceIDGenerator>(clock),
-        std::make_unique<DefaultSpanIDGenerator>()
+        std::make_shared<DefaultTraceIDGenerator>(clock),
+        std::make_shared<DefaultSpanIDGenerator>()
     );
   };
 

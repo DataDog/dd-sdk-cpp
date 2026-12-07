@@ -26,8 +26,8 @@ NetworkAdapter::NetworkAdapter(
     std::optional<FirstPartyHosts> custom_first_party_hosts,
     std::weak_ptr<NetworkAdapterState> state,
     DiagnosticLogger logger,
-    std::unique_ptr<ITraceIDGenerator> trace_id_generator,
-    std::unique_ptr<ISpanIDGenerator> span_id_generator
+    std::shared_ptr<ITraceIDGenerator> trace_id_generator,
+    std::shared_ptr<ISpanIDGenerator> span_id_generator
 )
     : _policy(policy),
       _sample_rate(sample_rate),

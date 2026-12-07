@@ -33,8 +33,8 @@ class NetworkAdapter {
       std::optional<FirstPartyHosts> custom_first_party_hosts,
       std::weak_ptr<NetworkAdapterState> state,
       DiagnosticLogger logger,
-      std::unique_ptr<ITraceIDGenerator> trace_id_generator,
-      std::unique_ptr<ISpanIDGenerator> span_id_generator
+      std::shared_ptr<ITraceIDGenerator> trace_id_generator,
+      std::shared_ptr<ISpanIDGenerator> span_id_generator
   );
 
   /**
@@ -62,8 +62,8 @@ class NetworkAdapter {
   const std::optional<FirstPartyHosts> _custom_first_party_hosts;
   const std::weak_ptr<NetworkAdapterState> _state;
   const DiagnosticLogger _logger;
-  const std::unique_ptr<ITraceIDGenerator> _trace_id_generator;
-  const std::unique_ptr<ISpanIDGenerator> _span_id_generator;
+  const std::shared_ptr<ITraceIDGenerator> _trace_id_generator;
+  const std::shared_ptr<ISpanIDGenerator> _span_id_generator;
 
   std::unique_ptr<ISampler> GetSampler(
       const std::optional<SamplingDecisionProvider::SessionSnapshot>& session_snapshot

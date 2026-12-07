@@ -8,20 +8,27 @@
 
 #include <chrono>
 #include <cstdint>
+#include <utility>
+
+#include "datadog/impl/types/util/insecure_random_generator.hpp"
 
 namespace datadog::impl {
 
-DefaultTraceIDGenerator::DefaultTraceIDGenerator(const platform::IClock& clock)
-    : _clock(clock), _random_generator(1) {}
+DefaultTraceIDGenerator::DefaultTraceIDGenerator(
+    std::shared_ptr<const platform::IClock> clock
+)
+    : _clock(std::move(clock)) {}
 
 TraceID DefaultTraceIDGenerator::Generate() {
-  const auto now_in_seconds =
-      std::chrono::duration_cast<std::chrono::seconds>(_clock.Now().time_since_epoch());
+  thread_local InsecureRandomUInt64Generator random_generator(1);
+  const auto now_in_seconds = std::chrono::duration_cast<std::chrono::seconds>(
+      _clock->Now().time_since_epoch()
+  );
   const auto unix_seconds = now_in_seconds.count();
 
   const uint64_t high = static_cast<uint64_t>(unix_seconds) << 32;
 
-  return TraceID(high, _random_generator.NextValue());
+  return TraceID(high, random_generator.NextValue());
 }
 
 }  // namespace datadog::impl

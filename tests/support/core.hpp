@@ -24,7 +24,9 @@
 #include "mock/clock.hpp"
 #include "mock/filesystem.hpp"
 #include "mock/http_client.hpp"
+#include "mock/span_id_generator.hpp"
 #include "mock/system_info.hpp"
+#include "mock/trace_id_generator.hpp"
 #include "support/diagnostics.hpp"
 
 using namespace datadog;
@@ -105,7 +107,7 @@ struct CoreTestHarness {
       bool flush_http_requests = true
   ) {
     // Create mock implementations of required core subsystems
-    auto _clock = std::make_unique<MockClock>();
+    auto _clock = std::make_shared<MockClock>();
     auto _fs = std::make_unique<MockFilesystem>();
     auto _http = std::make_unique<MockHttpSubsystem>();
     auto _system_info = std::make_unique<MockSystemInfo>();
@@ -128,7 +130,12 @@ struct CoreTestHarness {
         config,
         tracking_consent,
         impl::CoreSubsystems(
-            std::move(_clock), std::move(_fs), std::move(_http), std::move(_system_info)
+            std::move(_clock),
+            std::move(_fs),
+            std::move(_http),
+            std::move(_system_info),
+            std::make_shared<MockTraceIDGenerator>(),
+            std::make_shared<MockSpanIDGenerator>()
         )
     );
 

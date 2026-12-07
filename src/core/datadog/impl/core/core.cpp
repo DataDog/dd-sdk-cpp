@@ -110,7 +110,7 @@ static UUID _resolve_or_create_anonymous_id(
 
 std::optional<CoreSubsystems> CoreSubsystems::Init(const DiagnosticLogger& logger) {
   // Prepare a wrapper object that can read from the system clock
-  std::unique_ptr<platform::IClock> clock = platform::Clock::Init();
+  std::shared_ptr<platform::IClock> clock = platform::Clock::Init();
   if (!clock) {
     logger.Error("Failed to initialize IClock");
     return std::nullopt;
@@ -135,9 +135,17 @@ std::optional<CoreSubsystems> CoreSubsystems::Init(const DiagnosticLogger& logge
   std::unique_ptr<platform::ISystemInfo> system_info =
       platform::SystemInfo::Init(logger);
 
+  auto trace_id_generator = std::make_shared<DefaultTraceIDGenerator>(clock);
+  auto span_id_generator = std::make_shared<DefaultSpanIDGenerator>();
+
   // Return our newly-created subsystems, to be transferred into the Core
   return CoreSubsystems(
-      std::move(clock), std::move(fs), std::move(http), std::move(system_info)
+      std::move(clock),
+      std::move(fs),
+      std::move(http),
+      std::move(system_info),
+      std::move(trace_id_generator),
+      std::move(span_id_generator)
   );
 }
 
@@ -171,6 +179,13 @@ Core::Core(
   DATADOG_ASSERT(_subsystems.fs, "Core created with no filesystem interface");
   DATADOG_ASSERT(_subsystems.http, "Core created with no HTTP subsystem");
   DATADOG_ASSERT(_subsystems.system_info, "Core created with no system info subsystem");
+
+  DATADOG_ASSERT(
+      _subsystems.trace_id_generator, "Core created with no trace ID generator"
+  );
+  DATADOG_ASSERT(
+      _subsystems.span_id_generator, "Core created with no span ID generator"
+  );
 
   _features.reserve(16);
 }
@@ -236,8 +251,8 @@ std::shared_ptr<NetworkAdapter> Core::CreateNetworkAdapter(
       std::move(custom_first_party_hosts),
       _network_adapter_state,
       _diagnostic_logger,
-      std::make_unique<DefaultTraceIDGenerator>(*_subsystems.clock),
-      std::make_unique<DefaultSpanIDGenerator>()
+      _subsystems.trace_id_generator,
+      _subsystems.span_id_generator
   );
 }
 

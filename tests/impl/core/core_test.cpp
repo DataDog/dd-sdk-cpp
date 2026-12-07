@@ -45,10 +45,12 @@ static impl::Core _make_core(
           .SetBatchProcessingLevel(BatchProcessingLevel::Low),
       initial_tracking_consent,
       CoreSubsystems(
-          std::make_unique<MockClock>(),
+          std::make_shared<MockClock>(),
           std::move(fs),
           std::make_unique<MockHttpSubsystem>(),
-          std::make_unique<MockSystemInfo>()
+          std::make_unique<MockSystemInfo>(),
+          std::make_shared<MockTraceIDGenerator>(),
+          std::make_shared<MockSpanIDGenerator>()
       )
   );
 }
@@ -390,10 +392,12 @@ static impl::Core _make_core_with_fs(
           .SetBatchProcessingLevel(BatchProcessingLevel::Low),
       TrackingConsent::Granted,
       CoreSubsystems(
-          std::make_unique<MockClock>(),
+          std::make_shared<MockClock>(),
           std::move(fs),
           std::make_unique<MockHttpSubsystem>(),
-          std::make_unique<MockSystemInfo>()
+          std::make_unique<MockSystemInfo>(),
+          std::make_shared<MockTraceIDGenerator>(),
+          std::make_shared<MockSpanIDGenerator>()
       )
   );
 }
