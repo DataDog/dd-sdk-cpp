@@ -126,8 +126,9 @@ if(DD_BUILD_BENCHMARKS)
         message(FATAL_ERROR "DD_BUILD_BENCHMARKS can't be combined with DD_CRASH_MODE=noop")
     endif()
 
-    # Loading a shared library adds costs that a static SDK doesn't have, so the
-    # benchmarks measure a static SDK only
+    # A shared library's size doesn't depend on which features a program uses, and
+    # loading it adds costs that a static SDK doesn't have, so the benchmarks measure a
+    # static SDK only
     if(DD_BUILD_SHARED)
         message(FATAL_ERROR "DD_BUILD_BENCHMARKS can't be combined with DD_BUILD_SHARED")
     endif()

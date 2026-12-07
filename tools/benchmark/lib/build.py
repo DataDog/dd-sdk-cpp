@@ -30,6 +30,17 @@ class Build:
             raise RuntimeError(f'{key} has not been built: {path} does not exist (build the benchmarks first)')
         return path
 
+    def size_probes(self) -> dict[str, str]:
+        """
+        Returns the path of each size probe, by name. The probe named 'baseline' doesn't
+        use the SDK.
+        """
+        probes = self.manifest['size_probes']
+        for name, path in probes.items():
+            if not os.path.isfile(path):
+                raise RuntimeError(f'size probe {name} has not been built: {path} does not exist (build the benchmarks first)')
+        return probes
+
 
 def load_build(build_dir: str, config: Optional[str]) -> Build:
     """
