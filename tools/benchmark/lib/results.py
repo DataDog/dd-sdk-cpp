@@ -16,6 +16,8 @@ upload read:
         {"suite": "scenario", "name": "logging", "run": "baseline", "params": {...},
          "metrics": {"cpu_time": ..., "usage.cpu_time": ...},
          "samples": {"cpu_time": [...], ...}},
+        {"suite": "size", "name": "logging", "run": null,
+         "metrics": {"binary_size": 61440.0}, "details": {...}},
         ...
       ],
       "overhead": [
