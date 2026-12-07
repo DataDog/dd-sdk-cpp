@@ -10,6 +10,9 @@ nlohmann/json,"https://github.com/nlohmann/json",MIT,Copyright (c) 2013-2025 Nie
 Unicode CLDR,"https://github.com/unicode-org/cldr",Unicode License,"Copyright © Unicode, Inc."
 zlib,"https://zlib.net",zlib,"Copyright (C) 1995-2022 Jean-loup Gailly and Mark Adler"
 dd-win-prof,"https://github.com/DataDog/dd-win-prof",Apache-2.0,"Copyright 2025 Datadog, Inc."
-libdatadog,"https://github.com/DataDog/libdatadog",Apache-2.0,Copyright 2021-2025 Datadog Inc.
+libdd-c,"https://github.com/DataDog/libdd-c",Apache-2.0,"Copyright 2026-Present Datadog, Inc."
+Zstandard (via libdd-c),"https://github.com/facebook/zstd",BSD-3-Clause,"Copyright (c) Meta Platforms Inc. and affiliates; Copyright (c) Yann Collet - Meta Platforms, Inc.; Copyright (c) 2016 Tino Reichardt"
+Verstable (via libdd-c),"https://github.com/JacksonAllan/Verstable",MIT,"Copyright (c) 2023-2025 Jackson L. Allan"
+rapidhash (via libdd-c),"https://github.com/Nicoshev/rapidhash",MIT,"Copyright (C) 2025 Nicolas De Carli"
 spdlog,"https://github.com/gabime/spdlog",MIT,Copyright (c) 2016 Gabi Melman
 fmt (via spdlog),"https://github.com/fmtlib/fmt",MIT,Copyright (c) 2012 - present Victor Zverovich
