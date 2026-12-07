@@ -438,6 +438,9 @@ class Core {
    * precedence. If the same host is defined in both, the resulting header types are the
    * ones defined in `custom_first_party_hosts`. The header types are not merged with
    * the ones defined in the core for the same host, instead, they override them.
+   * Additionally, if the custom first party hosts return `TracingHeaderTypes::None` for
+   * a given hostname, it also overrides the core hosts, and indicates the host should
+   * not be traced.
    *
    * Copies `custom_first_party_hosts` and its strings if supplied. You may release the
    * host data as soon as this function returns.
@@ -449,7 +452,7 @@ class Core {
    * @param policy The header injection policy.
    * @param sample_rate A value between 0 and 100 as described above.
    * @param custom_first_party_hosts An optional `FirstPartyHosts` as described above,
-   * or std::nullopt to use the first party hosts configured in the core.
+   *  or std::nullopt to use the first party hosts configured in the core.
    *
    * @returns A `std::shared_ptr<NetworkAdapter>` owning the adapter.
    */

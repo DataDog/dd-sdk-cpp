@@ -387,6 +387,9 @@ DATADOG_API void dd_core_destroy(dd_core_t* core);
  * precedence. If the same host is defined in both, the resulting header types are the
  * ones defined in `custom_first_party_hosts`. The header types are not merged with the
  * ones defined in the core for the same host, instead, they override them.
+ * Additionally, if the custom first party hosts return `DD_TRACING_HEADER_TYPES_NONE`
+ * for a given hostname, it also overrides the core hosts, and indicates the host should
+ * not be traced.
  *
  * Copies `custom_first_party_hosts` and its strings if supplied. You may release the
  * host data as soon as this function returns.

@@ -125,8 +125,7 @@ NetworkAdapter::RequestTrace NetworkAdapter::TraceForHostname(
     tracing_headers =
         FirstPartyHostsMatcher::MatchesHost(*_custom_first_party_hosts, hostname);
   }
-  if ((!tracing_headers || *tracing_headers == TracingHeaderTypes::None) &&
-      _first_party_hosts) {
+  if ((!tracing_headers) && _first_party_hosts) {
     tracing_headers =
         FirstPartyHostsMatcher::MatchesHost(*_first_party_hosts, hostname);
   }
