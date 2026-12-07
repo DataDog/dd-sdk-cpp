@@ -4,8 +4,9 @@
 # This product includes software developed at Datadog (https://www.datadoghq.com/).
 # Copyright 2025-Present Datadog, Inc.
 """
-Submits results to Datadog as gauge metrics, named cpp.perf.<suite>.<metric>, with the
-API key and site from the DD_API_KEY and DD_SITE environment variables.
+Submits results to Datadog as gauge metrics, named cpp.perf.<suite>.<metric> (or
+cpp.perf.binary_size), with the API key and site from the DD_API_KEY and DD_SITE
+environment variables.
 
 For scenarios, only the overhead is submitted: the difference between the medians of
 the instrumented and baseline runs. Both sides, with every sample and the overhead's
@@ -60,7 +61,10 @@ def build_series(results: Results, env: dict[str, Any]) -> list[dict[str, Any]]:
         if result['suite'] == 'scenario':
             continue
 
-        tags = env_tags + [f'benchmark:{result["name"]}']
+        if result['suite'] == 'size':
+            tags = env_tags + [f'size_probe:{result["name"]}']
+        else:
+            tags = env_tags + [f'benchmark:{result["name"]}']
         for name, value in sorted(result['metrics'].items()):
             series.append({'metric': datadog_metric_name(result['suite'], name), 'value': value, 'tags': tags})
 

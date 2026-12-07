@@ -44,4 +44,8 @@ add_custom_target(run-benchmarks
     USES_TERMINAL
     VERBATIM
 )
-add_dependencies(run-benchmarks micro scenarios)
+add_dependencies(run-benchmarks micro scenarios size_probe_baseline)
+foreach(_dd_size_probe IN LISTS DD_BENCHMARK_SIZE_PROBES)
+    add_dependencies(run-benchmarks size_probe_${_dd_size_probe})
+endforeach()
+unset(_dd_size_probe)

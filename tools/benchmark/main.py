@@ -13,7 +13,8 @@ compares and uploads their results. Subcommands:
 
   micro      Run the Google Benchmark microbenchmarks, natively or under Callgrind
   scenarios  Run the scenario benchmarks, with and without the SDK, against a stub intake
-  run        Run micro and scenarios, into one results file
+  size       Measure the binary size that the SDK adds to an executable
+  run        Run micro, scenarios, and size, into one results file
   compare    Compare two results files, failing if a gated metric regressed
   upload     Submit results to Datadog as cpp.perf.* metrics
 
@@ -35,6 +36,7 @@ from lib.metrics import DEFAULT_GATED_METRICS, format_value  # noqa: E402
 from lib.micro import run_callgrind, run_native  # noqa: E402
 from lib.results import Results, load_results, save_results  # noqa: E402
 from lib.scenarios import list_scenarios, run_scenarios  # noqa: E402
+from lib.size import measure_size  # noqa: E402
 from lib.upload import upload  # noqa: E402
 
 
@@ -123,10 +125,19 @@ def _run_suites(args: argparse.Namespace) -> int:
     build = load_build(args.build, args.config)
     results = Results(env=describe_environment(build, args.branch, args.callgrind))
 
+    # Binary size is the same in every mode, so only native runs measure it
+    if args.callgrind and args.command == 'size':
+        sys.exit('error: size can\'t run under Callgrind; it\'s measured in native runs')
+
     if args.command in ('micro', 'run'):
         _run_micro(build, args, results)
     if args.command in ('scenarios', 'run'):
         _run_scenarios(build, args, results)
+    if args.command in ('size', 'run'):
+        if args.callgrind:
+            print('Skipping size, which only native runs measure', flush=True)
+        else:
+            measure_size(build, results)
 
     out = args.out or _default_out(args.build, args.command, args.callgrind)
     save_results(results, out)
@@ -150,7 +161,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     _add_build_args(scenarios)
     _add_scenario_args(scenarios)
 
-    run = subparsers.add_parser('run', help='run micro and scenarios')
+    size = subparsers.add_parser('size', help='measure the binary size the SDK adds')
+    _add_build_args(size)
+
+    run = subparsers.add_parser('run', help='run micro, scenarios, and size')
     _add_build_args(run)
     _add_micro_args(run)
     _add_scenario_args(run)
@@ -175,7 +189,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         compare_parser.error('--callgrind-base and --callgrind-head must be given together')
 
     try:
-        if args.command in ('micro', 'scenarios', 'run'):
+        if args.command in ('micro', 'scenarios', 'size', 'run'):
             return _run_suites(args)
         if args.command == 'compare':
             gated = set(args.gate or DEFAULT_GATED_METRICS)
