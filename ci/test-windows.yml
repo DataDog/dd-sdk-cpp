@@ -4,12 +4,18 @@ test-windows:
   # - EXTRAS:  Build test binaries and examples
   # - PROFILER: Build dd-win-prof into the SDK (DD_ENABLE_PROFILING=ON)
   # - RUNTIME: Run unit tests and integration tests
+  # - UNICODE: Define UNICODE and _UNICODE, as many Windows applications do, to verify
+  #            that the SDK builds when Win32 A/W macros (e.g. CreateDirectory) resolve
+  #            to their W variants
   stage: test
   dependencies: []
   tags: [windows-v2:2022]
   variables:
     OVERRIDE_GIT_STRATEGY: clone  # Required for Windows runners
     TOOLCHAIN_TARGET: vs2022
+    # CMake appends its default MSVC flags to these on first configure
+    CFLAGS: "/DUNICODE /D_UNICODE"
+    CXXFLAGS: "/DUNICODE /D_UNICODE"
   script:
     - $ErrorActionPreference = "Stop"
     - if (Test-Path build) { remove-item -recurse -force build }
@@ -18,6 +24,8 @@ test-windows:
       docker run --rm
       -m 8192M
       -e NUM_PARALLEL_BUILD_JOBS
+      -e CFLAGS
+      -e CXXFLAGS
       -v "$(Get-Location):C:\mnt"
       -w C:\mnt
       ${env:TOOLCHAIN_IMAGE}
@@ -30,12 +38,16 @@ test-windows-crashpad:
   # - CRASH:   Use the Crashpad crash handling implementation
   # - EXTRAS:  Build test binaries and examples
   # - RUNTIME: Run Crashpad tests, SDK unit tests, and integration tests
+  # - UNICODE: Define UNICODE and _UNICODE (see test-windows)
   stage: test
   dependencies: []
   tags: [windows-v2:2022]
   variables:
     OVERRIDE_GIT_STRATEGY: clone  # Required for Windows runners
     TOOLCHAIN_TARGET: vs2022
+    # CMake appends its default MSVC flags to these on first configure
+    CFLAGS: "/DUNICODE /D_UNICODE"
+    CXXFLAGS: "/DUNICODE /D_UNICODE"
   script:
     - $ErrorActionPreference = "Stop"
     - if (Test-Path build) { remove-item -recurse -force build }
@@ -44,6 +56,8 @@ test-windows-crashpad:
       docker run --rm
       -m 8192M
       -e NUM_PARALLEL_BUILD_JOBS
+      -e CFLAGS
+      -e CXXFLAGS
       -v "$(Get-Location):C:\mnt"
       -w C:\mnt
       ${env:TOOLCHAIN_IMAGE}

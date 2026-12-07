@@ -55,8 +55,8 @@ bool JoinPaths(
 
 /**
  * Encodes path into the provided PlatformPath buffer, then wraps a call to
- * `fs.CreateDirectory` using that path, logging a descriptive error message if either
- * path encoding or the CreateDirectory call fail. Returns true if the desired directory
+ * `fs.MakeDirectory` using that path, logging a descriptive error message if either
+ * path encoding or the MakeDirectory call fail. Returns true if the desired directory
  * exists, either because it was successfully created or because there was already a
  * directory at the given path.
  */

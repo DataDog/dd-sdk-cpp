@@ -55,7 +55,7 @@ static FilesystemResult map_errno(int err) {
 
 class PosixFilesystem final : public IFilesystem {
  public:
-  FilesystemResult CreateDirectory(const PlatformPath& path) override {
+  FilesystemResult MakeDirectory(const PlatformPath& path) override {
     // Attempt to create directory with rwx------ permissions
     const int result = mkdir(path.Get(), 0700);
     if (result == 0) {
@@ -350,7 +350,7 @@ class PosixFilesystem final : public IFilesystem {
     return map_errno(errno);
   }
 
-  FilesystemResult ReplaceFile(
+  FilesystemResult ReplaceFileAtomically(
       const PlatformPath& src, const PlatformPath& dst
   ) override {
     // Atomically rename src to dst. POSIX rename() clobbers dst by default.

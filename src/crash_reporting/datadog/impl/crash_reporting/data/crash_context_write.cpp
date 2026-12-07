@@ -196,7 +196,7 @@ bool WriteCrashContext(
   // We've successfully written all data to the .ctx.tmp file: perform an atomic rename
   // to clobber any existing .ctx file, making the latest context values encoded in our
   // .tmp file current
-  auto replace_res = fs.ReplaceFile(tmp_path, path);
+  auto replace_res = fs.ReplaceFileAtomically(tmp_path, path);
   if (replace_res != FilesystemResult::OK) {
     // Delete .ctx.tmp file if we failed to rename it to .ctx, leaving original .ctx
     const auto delete_res = fs.Delete(tmp_path);

@@ -87,7 +87,7 @@ class IFilesystem {
    * present, returns AlreadyExistsAsDirectory. Any other error code represents a
    * failure.
    */
-  virtual FilesystemResult CreateDirectory(const PlatformPath& path) = 0;
+  virtual FilesystemResult MakeDirectory(const PlatformPath& path) = 0;
 
   /**
    * Populates `out_names` with a list of basenames (no path prefix) for all regular
@@ -248,7 +248,7 @@ class IFilesystem {
    * This function is useful for migration operations, where we want to explicitly
    * handle filename conflicts between src and dst. For a simpler rename operation that
    * will clobber an existing destination file with a preemptive check, use
-   * ReplaceFile().
+   * ReplaceFileAtomically().
    */
   virtual FilesystemResult Rename(const PlatformPath& src, const PlatformPath& dst) = 0;
 
@@ -257,7 +257,7 @@ class IFilesystem {
    *
    * If both src and dst are paths on the same filesystem, the move will be atomic.
    */
-  virtual FilesystemResult ReplaceFile(
+  virtual FilesystemResult ReplaceFileAtomically(
       const PlatformPath& src, const PlatformPath& dst
   ) = 0;
 };
