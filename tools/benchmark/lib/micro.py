@@ -11,6 +11,7 @@ import concurrent.futures
 import json
 import os
 import re
+import statistics
 import subprocess
 import tempfile
 from typing import Any, Optional
@@ -60,6 +61,25 @@ def _read_benchmark_json(path: str) -> list[dict[str, Any]]:
     return [b for b in data.get('benchmarks', []) if b.get('run_type', 'iteration') == 'iteration']
 
 
+def _add_repeated_result(
+    name: str, repetitions: list[dict[str, float]], iterations: int, results: Results
+):
+    """
+    Records one benchmark's result. With more than one repetition, each metric is the
+    median of its repetitions, which are kept in `samples`, as for a scenario's result.
+    """
+    if len(repetitions) == 1:
+        results.add_result('micro', name, repetitions[0], iterations=iterations)
+        return
+
+    samples: dict[str, list[float]] = {}
+    for metrics in repetitions:
+        for metric, value in metrics.items():
+            samples.setdefault(metric, []).append(value)
+    medians = {metric: statistics.median(values) for metric, values in samples.items()}
+    results.add_result('micro', name, medians, iterations=iterations, samples=samples)
+
+
 def run_native(micro: str, filter_regex: Optional[str], extra_args: list[str], results: Results):
     # --benchmark_out truncates its file, so give every invocation its own
     with tempfile.TemporaryDirectory(prefix='dd-benchmark-micro-') as tmp:
@@ -91,10 +111,17 @@ def run_native(micro: str, filter_regex: Optional[str], extra_args: list[str], r
             results.add_failure('micro', '*', 'micro produced no iteration results')
             return
 
+        # With --benchmark_repetitions, each benchmark has an entry per repetition; record
+        # one result per benchmark, so that no repetition hides the others
+        by_name: dict[str, list[dict[str, float]]] = {}
+        iterations: dict[str, int] = {}
         for entry in entries:
             metrics = _parse_benchmark_entry(entry, results)
             if metrics is not None:
-                results.add_result('micro', entry['name'], metrics, iterations=int(entry['iterations']))
+                by_name.setdefault(entry['name'], []).append(metrics)
+                iterations.setdefault(entry['name'], int(entry['iterations']))
+        for name, repetitions in by_name.items():
+            _add_repeated_result(name, repetitions, iterations[name], results)
 
 
 def list_benchmarks(micro: str, filter_regex: Optional[str]) -> list[str]:

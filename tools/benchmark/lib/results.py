@@ -27,7 +27,8 @@ The results file that every tools/benchmark subcommand writes, and that compare 
 `env.mode` is "native", or "callgrind" when the benchmarks ran under Callgrind, in which
 case results hold only instruction counts. `run` is "baseline" or "instrumented" for
 scenarios, and null for other suites. A
-scenario's `metrics` hold the median of its `samples`. Durations are in nanoseconds and
+scenario's `metrics` hold the median of its `samples`, as do a microbenchmark's when it
+ran more than once (with --benchmark_repetitions). Durations are in nanoseconds and
 sizes in bytes.
 """
 import json
