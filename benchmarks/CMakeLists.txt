@@ -83,6 +83,11 @@ endif()
 target_include_directories(scenarios_app PRIVATE .)
 target_enable_strict_warnings(scenarios_app)
 target_enable_parallel_compilation(scenarios_app)
+
+# As for micro, an unoptimized build fails to compile under a multi-config generator
+target_compile_definitions(scenarios_app PRIVATE
+    $<$<NOT:$<CONFIG:Release,RelWithDebInfo>>:WITH_DATADOG_BENCHMARKS_UNOPTIMIZED=1>
+)
 foreach(_dd_feature IN LISTS _dd_benchmark_typical_features)
     target_compile_definitions(scenarios_app PRIVATE WITH_BENCHMARK_TYPICAL_${_dd_feature}=1)
 endforeach()
