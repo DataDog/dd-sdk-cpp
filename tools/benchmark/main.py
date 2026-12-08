@@ -9,12 +9,13 @@ benchmark
 Usage: python3 tools/benchmark/main.py <subcommand> [options]
 
 Runs dd-sdk-cpp's benchmarks from a build configured with -DDD_BUILD_BENCHMARKS=ON, and
-compares their results. Subcommands:
+compares and uploads their results. Subcommands:
 
   micro      Run the Google Benchmark microbenchmarks, natively or under Callgrind
   scenarios  Run the scenario benchmarks, with and without the SDK, against a stub intake
   run        Run micro and scenarios, into one results file
   compare    Compare two results files, failing if a gated metric regressed
+  upload     Submit results to Datadog as cpp.perf.* metrics
 
 Run any subcommand with --help for its options. See "Running benchmarks" in
 CONTRIBUTING.md.
@@ -34,6 +35,7 @@ from lib.metrics import DEFAULT_GATED_METRICS, format_value  # noqa: E402
 from lib.micro import run_callgrind, run_native  # noqa: E402
 from lib.results import Results, load_results, save_results  # noqa: E402
 from lib.scenarios import list_scenarios, run_scenarios  # noqa: E402
+from lib.upload import upload  # noqa: E402
 
 
 def _add_build_args(parser: argparse.ArgumentParser):
@@ -161,6 +163,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     compare_parser.add_argument('--threshold', type=float, default=0.05, help='largest allowed increase of a gated metric, as a fraction, e.g. 0.03 for 3%% (default: 0.05)')
     compare_parser.add_argument('--gate', action='append', metavar='METRIC', help=f'gate on this metric (repeatable; default: {", ".join(DEFAULT_GATED_METRICS)})')
 
+    upload_parser = subparsers.add_parser('upload', help='submit results to Datadog')
+    upload_parser.add_argument('results', help='results file to submit, from a native run')
+    upload_parser.add_argument('--callgrind', metavar='RESULTS', help='results file from a Callgrind run of the same build, whose instruction counts to submit too')
+    upload_parser.add_argument('--dry-run', action='store_true', help='print the series instead of submitting them')
+
     args = parser.parse_args(argv)
     if args.command == 'run':
         args.micro_args = []
@@ -181,6 +188,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             else:
                 passed = compare(base, head, args.threshold, gated)
             return 0 if passed else 1
+        if args.command == 'upload':
+            callgrind = load_results(args.callgrind) if args.callgrind else None
+            upload(load_results(args.results), callgrind, args.dry_run)
+            return 0
     except RuntimeError as e:
         print(f'error: {e}', file=sys.stderr)
         return 2
