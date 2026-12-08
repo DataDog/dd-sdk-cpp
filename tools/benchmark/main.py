@@ -167,6 +167,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.command == 'run':
         args.micro_args = []
 
+    # Under Callgrind, each benchmark runs with a command line of its own, so extra
+    # arguments couldn't be passed along; reject them rather than ignore them
+    if args.command == 'micro' and args.callgrind and args.micro_args:
+        micro.error('extra Google Benchmark arguments are not supported with --callgrind; use --filter and --iterations')
+
     try:
         if args.command in ('micro', 'scenarios', 'run'):
             return _run_suites(args)
