@@ -39,6 +39,21 @@ benchmark-linux:
       -S . -B build-bench
     - cmake --build build-bench --parallel ${NUM_PARALLEL_BUILD_JOBS}
     - mkdir -p ${BENCH_OUT} && touch ${BENCH_OUT}/failed-steps.txt
+    # Diagnostics: whether the hooks compile in, and what Callgrind actually writes
+    - |
+      echo '#if __has_include(<valgrind/callgrind.h>)
+      #error "callgrind.h is visible"
+      #endif' | ${CXX} -fsyntax-only -x c++ - || true
+      DBG=${BENCH_OUT}/callgrind-debug
+      mkdir -p ${DBG}/scenario/storage ${DBG}/micro
+      (cd ${DBG}/scenario && valgrind --tool=callgrind --callgrind-out-file=$PWD/callgrind.out \
+        ../../../build-bench/benchmarks/scenarios --scenario crash_reporting --callgrind \
+        --endpoint http://127.0.0.1:9 --storage $PWD/storage --out $PWD/result.json) > ${DBG}/scenario.log 2>&1 || true
+      (cd ${DBG}/micro && valgrind --tool=callgrind --callgrind-out-file=$PWD/callgrind.out --instr-atstart=no \
+        ../../../build-bench/benchmarks/micro --benchmark_min_time=10x) > ${DBG}/micro.log 2>&1 || true
+      tail -n 20 ${DBG}/scenario.log; tail -n 20 ${DBG}/micro.log
+      find ${DBG} -name 'callgrind.out*' -exec sh -c 'echo "--- $1"; grep -a -E "^(desc: Trigger|summary|totals):" "$1"' _ {} \; || true
+      ls -laR ${DBG} | head -40
     - |
       step() {
         echo "=== $*"
