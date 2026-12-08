@@ -45,10 +45,22 @@ def _add_micro_args(parser: argparse.ArgumentParser):
     parser.add_argument('--filter', help='run only the microbenchmarks matching this regex')
 
 
+def _positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'expected an integer, got {text!r}')
+
+    # With no runs, a suite would produce no results, and no failures to report
+    if value < 1:
+        raise argparse.ArgumentTypeError(f'must be at least 1, got {value}')
+    return value
+
+
 def _add_scenario_args(parser: argparse.ArgumentParser):
     parser.add_argument('--scenario', action='append', help='run only this scenario (repeatable; default: all)')
     parser.add_argument('--param', action='append', default=[], metavar='SCENARIO.KEY=VALUE', help='override a scenario parameter (repeatable)')
-    parser.add_argument('--reps', type=int, default=5, help='runs of each scenario on each side (default: 5)')
+    parser.add_argument('--reps', type=_positive_int, default=5, help='runs of each scenario on each side (default: 5)')
     parser.add_argument('--timeout', type=float, default=120.0, help='seconds before a run is killed (default: 120)')
 
 
