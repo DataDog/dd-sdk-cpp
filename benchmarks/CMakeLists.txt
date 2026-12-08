@@ -81,6 +81,10 @@ else()
     target_sources(scenarios_app PRIVATE scenarios/process_stats_linux.cpp)
 endif()
 target_include_directories(scenarios_app PRIVATE .)
+
+# The SDK only sets the C++ standard when it's the top-level project, and this library
+# links no SDK target that would carry the requirement, so declare it here
+target_compile_features(scenarios_app PRIVATE cxx_std_17)
 target_enable_strict_warnings(scenarios_app)
 target_enable_parallel_compilation(scenarios_app)
 
