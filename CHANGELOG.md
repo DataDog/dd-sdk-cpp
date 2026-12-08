@@ -1,22 +1,12 @@
 ## 0.11.0
 
-### Breaking Changes
-
-- The `IFilesystem` interface methods `CreateDirectory` and `ReplaceFile` have been renamed to `MakeDirectory` and `ReplaceFileAtomically` respectively; any code implementing or calling these methods must be updated.
-
 ### Features
 
-- The Profiling feature now automatically stores finished profiles in SDK storage and uploads them to the profiling intake as `multipart/form-data` `POST` requests, completing the full capture-to-upload pipeline without requiring the host application to handle uploads.
-- A new `Feature::PrepareToStop()` lifecycle hook is called at the beginning of `Core::Stop()`, giving features an opportunity to flush or finalize work while the context thread is still running.
-- `FeatureStorageConfig` now supports optional overrides for the maximum number of writes per batch file, the maximum event size, and the maximum file size, allowing features to customize storage limits when registering with the Core.
-- RUM now exposes `addFeatureFlagEvaluation` and `addFeatureFlagEvaluations` methods, allowing feature flag names and their evaluated values (as `dd_attribute_t`) to be reported and surfaced in RUM views and session data.
+- RUM now exposes `AddFeatureFlagEvaluation` and `AddFeatureFlagEvaluations`, allowing feature flag names and their evaluated values (as `dd_attribute_t` or `datadog::Attribute`) to be reported and surfaced in RUM views and session data.
 
 ### Fixes
 
-- The Profiling feature now reads tracking consent from the Core at startup via `FeatureScope::GetContext()` instead of using a cached value, preventing a race where a consent change made while the Core was stopped could allow profiling to start under `NotGranted`.
-- The Windows profiler backend now validates and clamps timestamps before converting them to nanoseconds, preventing signed-overflow undefined behavior and assertion failures when processing profiling windows with negative, reversed, or out-of-range timestamps.
-- The Windows profiler backend now correctly preserves the registered callback and retry state when re-registration or unregistration fails, preventing potential dangling pointer and race conditions.
-- The Windows filesystem implementation now builds cleanly when `UNICODE` / `_UNICODE` is defined, using wide-character Win32 APIs throughout and converting module paths to UTF-8 for crash reports.
+- The SDK now builds cleanly on Windows when `UNICODE` (or `_UNICODE`) is defined.
 
 ## 0.10.0
 
