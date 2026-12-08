@@ -5,7 +5,7 @@
 // Copyright 2025-Present Datadog, Inc.
 
 // The scenarios binary. Every scenario binary implements the same command line, so that
-// a benchmark runner can run any of them:
+// tools/benchmark can run any of them:
 //
 //   <binary> --list
 //     Prints the name of each scenario, one per line.
