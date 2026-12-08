@@ -50,8 +50,12 @@ def _run_once(binary: str, scenario: str, run: str, params: list[str], endpoint:
 
         if not os.path.isfile(out_path):
             return {'error': f'exited with status {process.returncode} without a result: {process.stderr.strip()}'}
-        with open(out_path, encoding='utf-8') as f:
-            result = json.load(f)
+        try:
+            with open(out_path, encoding='utf-8') as f:
+                result = json.load(f)
+        except (OSError, json.JSONDecodeError) as e:
+            # The binary failed to write its result, e.g. leaving it empty or truncated
+            return {'error': f'exited with status {process.returncode} with an unreadable result ({e}): {process.stderr.strip()}'}
         if process.returncode != 0 and 'error' not in result:
             result['error'] = f'exited with status {process.returncode}'
         return result
