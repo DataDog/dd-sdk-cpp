@@ -56,6 +56,13 @@
 #include "scenarios/run.hpp"
 #include "scenarios/scenario.hpp"
 
+// The benchmarks are only meaningful in an optimized build. The top-level
+// CMakeLists.txt rejects other build types at configure time; this catches a
+// multi-config generator building an unoptimized config.
+#ifdef WITH_DATADOG_BENCHMARKS_UNOPTIMIZED
+#error "Benchmarks must be built in the Release or RelWithDebInfo configuration"
+#endif
+
 using namespace datadog::scenarios;
 
 static const int EXIT_SCENARIO_FAILED = 1;
