@@ -73,17 +73,19 @@ def _git(source_dir: str, *args: str) -> Optional[str]:
     return result.stdout.strip() or None
 
 
-def describe_environment(build: Build, branch: Optional[str]) -> dict[str, Any]:
+def describe_environment(build: Build, branch: Optional[str], callgrind: bool) -> dict[str, Any]:
     """
     Returns the details of the machine and build that results are tagged with. `branch`
     overrides the branch that the source directory has checked out; CI checkouts are
-    often detached, so CI passes the branch explicitly.
+    often detached, so CI passes the branch explicitly. `callgrind` records whether the
+    benchmarks run under Callgrind, which changes the metrics that results hold.
     """
     m = build.manifest
     source_dir = m['source_dir']
     return {
         'platform': _normalize_platform(m['system']),
         'arch': _normalize_arch(m['processor'] or platform.machine()),
+        'mode': 'callgrind' if callgrind else 'native',
         'build_config': m['build_config'],
         'sdk_version': m['sdk_version'],
         'compiler': m['compiler'],

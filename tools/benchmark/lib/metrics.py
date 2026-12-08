@@ -25,6 +25,7 @@ class MetricInfo:
 METRICS: dict[str, MetricInfo] = {
     # micro
     'real_time': MetricInfo('ns', 'Wall time per iteration'),
+    'instructions': MetricInfo('count', 'Instructions executed on every thread, counted by Callgrind; per iteration for micro, per process or phase for scenarios'),
     'allocs': MetricInfo('count', 'operator new calls per iteration, on every thread'),
     'allocated_bytes': MetricInfo('bytes', 'Bytes requested from operator new per iteration'),
     'peak_heap': MetricInfo('bytes', 'Peak bytes allocated through operator new and not yet freed'),
