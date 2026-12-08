@@ -30,6 +30,7 @@ add_executable(tests
     impl/types/json/parse_attribute_test.cpp
     impl/types/json/parse_primitives_test.cpp
     impl/types/events/enum_test.cpp
+    impl/types/endian_test.cpp
     impl/types/events/omissible_test.cpp
     impl/types/events/struct_test.cpp
     impl/types/events/timestamp_test.cpp
@@ -55,6 +56,7 @@ if(TARGET ddsdkcpp_core)
         cpp/core_cpp_api_test.cpp
         cpp/network_instrumentation_cpp_api_test.cpp
         impl/core/attribute/binary_test.cpp
+        impl/core/http/body_writer_multipart_test.cpp
         impl/core/http/body_writer_string_test.cpp
         impl/core/http/body_writer_tlv_test.cpp
         impl/core/http/client_test.cpp
@@ -155,6 +157,7 @@ if(TARGET ddsdkcpp_profiling)
     target_sources(tests PRIVATE
         c/profiling_c_api_test.cpp
         cpp/profiling_cpp_api_test.cpp
+        impl/profiling/profile_frame_test.cpp
         impl/profiling/profile_metadata_test.cpp
         impl/profiling/profiling_test.cpp
         impl/profiling/rum_event_tracker_test.cpp

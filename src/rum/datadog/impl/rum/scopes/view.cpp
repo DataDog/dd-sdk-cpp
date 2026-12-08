@@ -38,6 +38,7 @@ RumViewScope::RumViewScope(
       _started_at(start_time),
       _view_attributes(Attribute::Object(16)),
       _global_and_view_attributes(Attribute::Object(32)),
+      _feature_flags(Attribute::Object()),
       _resource_scopes(deps.diagnostic_logger) {}
 
 void RumViewScope::PopulateContext(struct RumContext& out_context) const {
@@ -163,6 +164,14 @@ RumViewScope::ViewEventType RumViewScope::HandleCommand(
   if (command.Is<RumRemoveViewAttributePayload>()) {
     return HandleRemoveViewAttribute(
         command.base, command.As<RumRemoveViewAttributePayload>()
+    );
+  }
+
+  // On `AddFeatureFlagEvaluations`, the given flag values should be added or updated on
+  // the active view
+  if (command.Is<RumAddFeatureFlagEvaluationsPayload>()) {
+    return HandleAddFeatureFlagEvaluations(
+        command.base, command.As<RumAddFeatureFlagEvaluationsPayload>()
     );
   }
 
@@ -303,6 +312,29 @@ RumViewScope::ViewEventType RumViewScope::HandleRemoveViewAttribute(
   // Mutate view-level attributes: as with HandleAddViewAttribute, no need to merge
   _view_attributes.DeleteObjectProperty(payload.name);
   return ViewEventType::None;
+}
+
+RumViewScope::ViewEventType RumViewScope::HandleAddFeatureFlagEvaluations(
+    const RumCommandParams&, const RumAddFeatureFlagEvaluationsPayload& payload
+) {
+  // Once a view becomes inactive, its feature flags remain frozen
+  if (!_is_active) {
+    return ViewEventType::None;
+  }
+
+  // Store the latest value for each flag, replacing any value previously recorded for
+  // a flag of the same name
+  const size_t num_flags = payload.flags.GetObjectPropertyCount();
+  for (size_t i = 0; i < num_flags; i++) {
+    const int index = static_cast<int>(i);
+    _feature_flags.SetObjectProperty(
+        payload.flags.GetObjectPropertyNameAt(index),
+        payload.flags.GetObjectPropertyValueAt(index)
+    );
+  }
+
+  // Send a view update so that the new feature flag values are reported immediately
+  return ViewEventType::Full;
 }
 
 RumViewScope::ViewEventType RumViewScope::HandleAddAction(
@@ -599,6 +631,11 @@ void RumViewScope::SendViewEvent(
     ev.context.value = _global_and_view_attributes;
   }
 
+  // Report all feature flags evaluated during the lifetime of this view
+  if (_feature_flags.GetObjectPropertyCount() > 0) {
+    ev.feature_flags.value = _feature_flags;
+  }
+
   // Enrich event with OS and device properties from CoreContext
   RumEventEnrichment::PopulateCommonProperties(context, ev);
 
@@ -687,6 +724,11 @@ void RumViewScope::SendErrorEvent(
 
   if (merged_error_attributes.GetObjectPropertyCount() > 0) {
     ev.context.value = merged_error_attributes;
+  }
+
+  // Report the feature flags evaluated in this view up to the time of the error
+  if (_feature_flags.GetObjectPropertyCount() > 0) {
+    ev.feature_flags.value = _feature_flags;
   }
 
   // Enrich event with OS and device properties from CoreContext

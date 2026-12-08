@@ -106,7 +106,7 @@ bool EnsureDirectoryExists(
 ) {
   // Use platform filesystem APIs to create the desired directory, and/or detect whether
   // it's a directory if it already exists
-  const FilesystemResult res = fsw.CreateDirectory(path.CStr());
+  const FilesystemResult res = fsw.MakeDirectory(path.CStr());
   if (res == FilesystemResult::OK ||
       res == FilesystemResult::AlreadyExistsAsDirectory) {
     // There is now a valid directory at `path`; mission accomplished

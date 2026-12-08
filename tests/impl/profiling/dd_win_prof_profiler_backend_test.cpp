@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -194,7 +195,10 @@ TEST_CASE("DdWinProfBackend contains callback exceptions", "[unit][profiling]") 
       throw std::runtime_error("consumer failed");
     }));
     REQUIRE_NOTHROW(callback(&data, callback_context));
-    REQUIRE(diagnostics.warning.back() == "Profiling data callback threw an exception");
+    REQUIRE(
+        diagnostics.warning.back() ==
+        R"(Profiling data callback threw an exception {"error":"consumer failed"})"
+    );
   }
 }
 
@@ -240,6 +244,45 @@ TEST_CASE("DdWinProfBackend validates borrowed views", "[unit][profiling]") {
 
     REQUIRE(deliveries == 1);
     REQUIRE(diagnostics.warning.empty());
+  }
+
+  SECTION("out-of-range timestamps report failed period without overflow") {
+    ProfilingData data = make_data();
+    data.start_unix_time_ms = -1;
+    data.end_unix_time_ms = std::numeric_limits<int64_t>::max();
+    const std::vector<uint8_t> borrowed{1, 2, 3};
+    data.pprof_bytes = borrowed.data();
+    data.pprof_size = borrowed.size();
+
+    callback(&data, callback_context);
+
+    REQUIRE(deliveries == 1);
+    REQUIRE(received_error == "Profiler delivered an invalid profile time range");
+    REQUIRE_FALSE(diagnostics.warning.empty());
+  }
+
+  SECTION("reversed timestamps report failed period") {
+    ProfilingData data = make_data();
+    data.start_unix_time_ms = 1700000060456;
+    data.end_unix_time_ms = 1700000000123;
+
+    callback(&data, callback_context);
+
+    REQUIRE(deliveries == 1);
+    REQUIRE(received_error == "Profiler delivered an invalid profile time range");
+    REQUIRE_FALSE(diagnostics.warning.empty());
+  }
+
+  SECTION("export error with out-of-range timestamps is clamped safely") {
+    ProfilingData data = make_data();
+    data.result = 7;
+    data.start_unix_time_ms = -500;
+    data.end_unix_time_ms = std::numeric_limits<int64_t>::max();
+
+    callback(&data, callback_context);
+
+    REQUIRE(deliveries == 1);
+    REQUIRE(received_error == "profile failed");
   }
 }
 
@@ -296,6 +339,49 @@ TEST_CASE("DdWinProfBackend unregisters failure paths", "[unit][profiling]") {
     // A callback that was never registered isn't unregistered at teardown
     backend.reset();
     REQUIRE(calls == std::vector<std::string>{"register", "stop"});
+  }
+
+  SECTION("re-registration failure preserves the previous callback") {
+    auto backend = make_backend();
+    int first_deliveries = 0;
+    int second_deliveries = 0;
+    REQUIRE(backend->SetProfileCallback([&](const ProfileView&) {
+      first_deliveries++;
+    }));
+    register_result = false;
+
+    REQUIRE_FALSE(backend->SetProfileCallback([&](const ProfileView&) {
+      second_deliveries++;
+    }));
+
+    ProfilingData data = make_data();
+    callback(&data, callback_context);
+    REQUIRE(first_deliveries == 1);
+    REQUIRE(second_deliveries == 0);
+  }
+
+  SECTION("unregister failure keeps registration so Stop retries") {
+    DiagnosticMessageBuffer diagnostics;
+    auto backend = make_backend(diagnostics.CreateTestLogger());
+    auto lifetime = std::make_shared<int>(0);
+    std::weak_ptr<int> weak_lifetime = lifetime;
+    REQUIRE(backend->SetProfileCallback([lifetime](const ProfileView&) {}));
+    lifetime.reset();
+
+    unregister_result = false;
+    REQUIRE_FALSE(backend->SetProfileCallback({}));
+    REQUIRE_FALSE(weak_lifetime.expired());
+    REQUIRE(
+        diagnostics.warning.back() == "Failed to unregister the profiling callback"
+    );
+
+    unregister_result = true;
+    backend->Stop();
+    REQUIRE(weak_lifetime.expired());
+    REQUIRE(
+        calls ==
+        std::vector<std::string>{"register", "unregister", "stop", "unregister"}
+    );
   }
 
   SECTION("setup failure") {

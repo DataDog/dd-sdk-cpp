@@ -238,6 +238,80 @@ void dd_rum_remove_view_attribute(dd_rum_t* rum, const char* name) {
   rum->impl->RemoveViewAttribute(name);
 }
 
+void dd_rum_add_feature_flag_evaluation(
+    dd_rum_t* rum, const char* name, const dd_attribute_t* value
+) {
+  // If the underlying feature is NULL, this call is a no-op
+  if (!rum || !rum->impl) {
+    return;
+  }
+
+  // Require a valid, non-empty string for flag name
+  if (!name || !name[0]) {
+    rum->diagnostic_logger.Warning(
+        "dd_rum_add_feature_flag_evaluation call ignored: application must supply a "
+        "non-empty flag name"
+    );
+    return;
+  }
+
+  // Require a valid flag value
+  if (!value) {
+    rum->diagnostic_logger.Warning(
+        "dd_rum_add_feature_flag_evaluation call ignored: application must supply a "
+        "flag value"
+    );
+    return;
+  }
+
+  datadog::Attribute cpp_value = datadog::impl::AttributeConversion::CopyFromC(*value);
+  rum->impl->AddFeatureFlagEvaluation(name, cpp_value);
+}
+
+dd_rum_feature_flag_evaluations_t* dd_rum_feature_flag_evaluations_create(void) {
+  return new dd_rum_feature_flag_evaluations();
+}
+
+void dd_rum_feature_flag_evaluations_destroy(
+    dd_rum_feature_flag_evaluations_t* evaluations
+) {
+  delete evaluations;
+}
+
+void dd_rum_feature_flag_evaluations_set(
+    dd_rum_feature_flag_evaluations_t* evaluations,
+    const char* name,
+    const dd_attribute_t* value
+) {
+  // Require a non-empty flag name; there's no logger to warn through, so the entry is
+  // ignored silently
+  if (evaluations && name && name[0] && value) {
+    evaluations->flags.SetObjectProperty(
+        name, datadog::impl::AttributeConversion::CopyFromC(*value)
+    );
+  }
+}
+
+void dd_rum_add_feature_flag_evaluations(
+    dd_rum_t* rum, const dd_rum_feature_flag_evaluations_t* evaluations
+) {
+  // If the underlying feature is NULL, this call is a no-op
+  if (!rum || !rum->impl) {
+    return;
+  }
+
+  // Require a set of evaluations
+  if (!evaluations) {
+    rum->diagnostic_logger.Warning(
+        "dd_rum_add_feature_flag_evaluations call ignored: application must supply a "
+        "set of feature flag evaluations"
+    );
+    return;
+  }
+
+  rum->impl->AddFeatureFlagEvaluations(evaluations->flags);
+}
+
 void dd_rum_stop_view(
     dd_rum_t* rum, const char* key, const dd_attribute_t* attributes
 ) {

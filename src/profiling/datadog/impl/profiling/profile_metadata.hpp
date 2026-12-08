@@ -25,6 +25,14 @@
 
 namespace datadog::impl {
 
+// The names of the parts of the multipart request that uploads a profile, which are the
+// same in dd-sdk-ios: the name of the event part, and the filenames of all three. The
+// event lists the pprof and RUM events parts as its attachments, by these filenames.
+inline constexpr std::string_view UPLOAD_EVENT_PART_NAME = "event";
+inline constexpr std::string_view UPLOAD_EVENT_FILENAME = "event.json";
+inline constexpr std::string_view UPLOAD_PPROF_FILENAME = "profile.pprof";
+inline constexpr std::string_view UPLOAD_RUM_EVENTS_FILENAME = "rum-mobile-events.json";
+
 /**
  * The period of time covered by a profile.
  */
@@ -39,10 +47,15 @@ struct ProfileTimeRange {
  * intake: `event_json` as `event.json`, and `rum_events_json` as the
  * `rum-mobile-events.json` attachment that `event_json` lists. Both are encoded JSON
  * text.
+ *
+ * `has_rum_events` is whether any RUM vitals or long tasks were seen while the profile
+ * was collected, which is what a profile is correlated with. A profile with none has
+ * nothing to correlate it with, and is not kept.
  */
 struct ProfileMetadata {
   std::vector<uint8_t> event_json;
   std::vector<uint8_t> rum_events_json;
+  bool has_rum_events = false;
 };
 
 /**

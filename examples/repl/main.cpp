@@ -119,6 +119,12 @@ CommandResult Handle(State& state, const CommandInput& input) {
   if (input.Peek() == "add-view-attribute") {
     return HandleAddViewAttribute(state, input.Shift());
   }
+  if (input.Peek() == "add-feature-flag-evaluation") {
+    return HandleAddFeatureFlagEvaluation(state, input.Shift());
+  }
+  if (input.Peek() == "add-feature-flag-evaluations") {
+    return HandleAddFeatureFlagEvaluations(state, input.Shift());
+  }
   if (input.Peek() == "stop-session") {
     return HandleStopSession(state, input.Shift());
   }
@@ -174,6 +180,11 @@ CommandResult Handle(State& state, const CommandInput& input) {
   }
   if (input.Peek() == "crash") {
     return HandleCrash(state, input.Shift());
+  }
+
+  // datadog::Profiling
+  if (input.Peek() == "register-profiling") {
+    return HandleRegisterProfiling(state, input.Shift());
   }
 
   return CommandResult::Error("Unrecognized command.");

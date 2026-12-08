@@ -102,8 +102,8 @@ void BuildProfileEventJson(
   ProfileEvent event(range.start, range.end, tags_profiler, family, runtime, version);
 
   // The other parts of the multipart request sent to the profiling intake, besides
-  // event.json itself
-  event.attachments = {"profile.pprof", "rum-mobile-events.json"};
+  // event.json itself, named as the upload names them
+  event.attachments = {UPLOAD_PPROF_FILENAME, UPLOAD_RUM_EVENTS_FILENAME};
 
   // Correlate the profile with RUM. The event only views the names in `events`, which
   // outlives the encoding below.
@@ -162,8 +162,8 @@ ProfileMetadata ProfileMetadataSource::BuildMetadata(const ProfileTimeRange& ran
     }
   }
 
-  // A profile is only recorded after a context has arrived, so the tags are always set;
-  // if not, the event goes without them
+  // A profile is only kept if it has RUM events, which reach us after the context on
+  // the message bus, so the tags are set by then; if not, the event goes without them
   const std::string_view tags_profiler =
       tags != nullptr ? tags->Get(ProfilingOperation::Continuous) : std::string_view();
 
@@ -171,6 +171,7 @@ ProfileMetadata ProfileMetadataSource::BuildMetadata(const ProfileTimeRange& ran
   ProfileMetadata metadata;
   BuildProfileEventJson(metadata.event_json, tags_profiler, range, events);
   BuildRumEventsJson(metadata.rum_events_json, events);
+  metadata.has_rum_events = !events.IsEmpty();
   return metadata;
 }
 

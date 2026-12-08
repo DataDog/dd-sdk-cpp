@@ -24,6 +24,9 @@ from the source listed below at the new revision.
 | `curl.txt` | `COPYING` from [curl](https://github.com/curl/curl) at the release in `cmake/deps/libcurl.cmake` |
 | `unicode-cldr.txt` | `LICENSE` from [CLDR](https://github.com/unicode-org/cldr), from the branch used by `tools/generate-windows-timezone-mapping` |
 | `dd-win-prof.txt` | `LICENSE` from [dd-win-prof](https://github.com/DataDog/dd-win-prof) at the revision in `cmake/deps/dd-win-prof.cmake` |
-| `libdatadog.txt` | `LICENSE` from [libdatadog](https://github.com/DataDog/libdatadog) at the release tag of the pre-built binaries fetched by dd-win-prof's `src/CMakeLists.txt` (at the revision above) |
+| `libdd-c.txt` | `LICENSE` from [libdd-c](https://github.com/DataDog/libdd-c) at the release tag fetched by dd-win-prof's `cmake/libdd-c.cmake` (at the revision above) |
+| `zstd.txt` | `vendor/licenses/zstd.txt` from [libdd-c](https://github.com/DataDog/libdd-c) at the same release tag (BSD-3-Clause license for vendored Zstandard), with bundled-component copyright notices from `libdd-c`'s `NOTICE` appended |
+| `verstable.txt` | `vendor/licenses/verstable.txt` from [libdd-c](https://github.com/DataDog/libdd-c) at the same release tag |
+| `rapidhash.txt` | `vendor/licenses/rapidhash.txt` from [libdd-c](https://github.com/DataDog/libdd-c) at the same release tag |
 | `spdlog.txt` | `LICENSE` from [spdlog](https://github.com/gabime/spdlog) at the tag fetched by dd-win-prof's `src/CMakeLists.txt` (at the revision above) |
 | `fmt.txt` | `include/spdlog/fmt/bundled/fmt.license.rst` from spdlog at the same tag (the fmt license, including its exception for embedded object code) |

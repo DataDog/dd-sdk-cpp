@@ -155,6 +155,22 @@ struct RumRemoveViewAttributePayload {
 };
 
 /**
+ * On AddFeatureFlagEvaluations, the application has called the AddFeatureFlagEvaluation
+ * or AddFeatureFlagEvaluations API function, recording that one or more feature flags
+ * were evaluated in the context of the current view. `flags` is a non-empty object
+ * attribute mapping each flag name to the value it evaluated to.
+ */
+struct RumAddFeatureFlagEvaluationsPayload {
+  static constexpr const char* COMMAND_NAME = "AddFeatureFlagEvaluations";
+  static constexpr RumCommandFlags FLAGS = RumCommandFlags::None;
+
+  Attribute flags;
+
+  explicit RumAddFeatureFlagEvaluationsPayload(const Attribute& in_flags)
+      : flags(in_flags) {}
+};
+
+/**
  * On StopView, the application has called the StopView API function, explicitly
  * recording that the view with the given key is no longer active.
  */
@@ -352,6 +368,7 @@ struct RumCommand {
       RumStartViewPayload,
       RumAddViewAttributePayload,
       RumRemoveViewAttributePayload,
+      RumAddFeatureFlagEvaluationsPayload,
       RumStopViewPayload,
       RumStartResourcePayload,
       RumStopResourcePayload,
@@ -407,6 +424,13 @@ struct RumCommand {
       RumCommandParams&& base, std::string_view name
   ) {
     return RumCommand(std::move(base), RumRemoveViewAttributePayload(name));
+  }
+
+  /** Creates a new 'AddFeatureFlagEvaluations' command. */
+  static RumCommand AddFeatureFlagEvaluations(
+      RumCommandParams&& base, const Attribute& flags
+  ) {
+    return RumCommand(std::move(base), RumAddFeatureFlagEvaluationsPayload(flags));
   }
 
   /** Creates a new 'StartResource' command. */

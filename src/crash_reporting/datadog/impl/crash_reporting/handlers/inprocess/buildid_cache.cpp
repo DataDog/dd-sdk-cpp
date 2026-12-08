@@ -221,7 +221,7 @@ static bool extract_pe_build_id_from_optional_header(
  * function uses file I/O and is NOT async-signal-safe.
  */
 static bool extract_pe_build_id(
-    const char* module_path, char* out_buffer, size_t buffer_size
+    const wchar_t* module_path, char* out_buffer, size_t buffer_size
 ) {
   // Require a large enough output buffer to fit any PE build ID: 32 hex chars for GUID,
   // up to 10 decimal digits for Age, plus null terminator
@@ -230,9 +230,8 @@ static bool extract_pe_build_id(
     return false;
   }
 
-  // TODO: Accept const wchar_t*, use CreateFileW, use MODULEENTRY32W
   // Open the PE file for read
-  HANDLE file = CreateFileA(
+  HANDLE file = ::CreateFileW(
       module_path,
       GENERIC_READ,
       FILE_SHARE_READ,
@@ -402,14 +401,16 @@ void PopulateBuildIdCache() {
     return;
   }
 
-  // MODULEENTRY32 is populated by Module32First/Module32Next with information about
-  // each loaded module. The dwSize field must be initialized before the first call.
-  MODULEENTRY32 entry;
+  // MODULEENTRY32W is populated by Module32FirstW/Module32NextW with information about
+  // each loaded module. The dwSize field must be initialized before the first call. We
+  // use the W variants explicitly so that the code is the same whether or not UNICODE
+  // is defined.
+  MODULEENTRY32W entry;
   entry.dwSize = sizeof(entry);
 
-  // Iterate through all loaded modules, starting with Module32First to get the first
-  // module, then repeatedly calling Module32Next until no more modules remain
-  if (Module32First(snapshot, &entry)) {
+  // Iterate through all loaded modules, starting with Module32FirstW to get the first
+  // module, then repeatedly calling Module32NextW until no more modules remain
+  if (::Module32FirstW(snapshot, &entry)) {
     do {
       // Stop if we've reached our cache capacity
       if (g_module_build_id_cache.num_entries >= MAX_CACHED_MODULES) {
@@ -430,7 +431,7 @@ void PopulateBuildIdCache() {
         // Make entry visible to readers only after fully written
         g_module_build_id_cache.num_entries = entry_idx + 1;
       }
-    } while (Module32Next(snapshot, &entry));
+    } while (::Module32NextW(snapshot, &entry));
   }
 
   CloseHandle(snapshot);

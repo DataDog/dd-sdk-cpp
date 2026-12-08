@@ -114,7 +114,15 @@ def expected_license_files(platform: str, cache: dict[str, str]) -> set[str]:
         if platform == "windows":
             names |= {"zlib", "getopt"}
     if cache.get("DD_PROFILER_IMPL") == "dd-win-prof":
-        names |= {"dd-win-prof", "libdatadog", "spdlog", "fmt"}
+        names |= {
+            "dd-win-prof",
+            "libdd-c",
+            "zstd",
+            "verstable",
+            "rapidhash",
+            "spdlog",
+            "fmt",
+        }
     if (cache.get("DD_HTTP_CLIENT") == "libcurl"
             and not parse_cmake_bool(cache["DD_HTTP_USE_SYSTEM_LIBCURL"])):
         names.add("curl")

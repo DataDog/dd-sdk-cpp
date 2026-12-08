@@ -7,16 +7,10 @@
 # DllMain, so it has to be loaded at process start to see the threads created before the
 # SDK initializes. Applications that build with profiling therefore need
 # dd-win-prof.dll alongside them (datadog_enable() / datadog_install() handle this).
-#
-# dd-win-prof.dll is the only runtime file needed: it links libdatadog's static library,
-# so the FFI code is compiled into the DLL and it does not import
-# datadog_profiling_ffi.dll (check with `dumpbin /dependents dd-win-prof.dll`).
-# dd-win-prof's own README and dd_win_prof_copy_runtime_deps still mention that DLL, but
-# only its own test executable loads it.
 
 include(FetchContent)
 
-set(DD_WIN_PROF_GIT_TAG "3d62818e15c196e029feb50026f77fe86092fd87" CACHE STRING
+set(DD_WIN_PROF_GIT_TAG "add0cead520411c64f4f29b6f08ae635dfcefa3a" CACHE STRING
     "dd-win-prof revision (commit SHA) to build")
 
 # To work on dd-win-prof alongside the SDK, point this at a local checkout
@@ -56,11 +50,15 @@ if(DD_BUILD_INSTALL)
         ARCHIVE DESTINATION lib
     )
 
-    # dd-win-prof.dll embeds libdatadog (linked statically) and spdlog with its bundled
-    # fmt (header-only), so distribute their license texts with it
+    # dd-win-prof.dll embeds libdd-c (with its vendored zstd, verstable, and rapidhash)
+    # and spdlog with its bundled fmt (header-only), so distribute their license texts
+    # with it
     install(FILES
         ${DD_SDK_ROOT_DIR}/licenses/dd-win-prof.txt
-        ${DD_SDK_ROOT_DIR}/licenses/libdatadog.txt
+        ${DD_SDK_ROOT_DIR}/licenses/libdd-c.txt
+        ${DD_SDK_ROOT_DIR}/licenses/zstd.txt
+        ${DD_SDK_ROOT_DIR}/licenses/verstable.txt
+        ${DD_SDK_ROOT_DIR}/licenses/rapidhash.txt
         ${DD_SDK_ROOT_DIR}/licenses/spdlog.txt
         ${DD_SDK_ROOT_DIR}/licenses/fmt.txt
         DESTINATION licenses

@@ -64,8 +64,8 @@ static crashpad::StringAnnotation<8192> s_dd_rum_last_view("dd.rum.last_view");
 static std::filesystem::path get_current_executable_path() {
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
 #ifdef _WIN32
-  char result[MAX_PATH];
-  int length = GetModuleFileName(NULL, result, MAX_PATH);
+  wchar_t result[MAX_PATH];
+  const DWORD length = ::GetModuleFileNameW(nullptr, result, MAX_PATH);
   if (length == 0 || length == MAX_PATH) {
     return "";
   }

@@ -163,7 +163,7 @@ bool SdkStorage::Initialize(
   // our own, or if migration by directory rename failed, create the <pid>/ directory so
   // the SDK will have a place to store files
   if (!new_pid_dir_exists) {
-    const FilesystemResult mkdir_res = fsw.CreateDirectory(_process_root.CStr());
+    const FilesystemResult mkdir_res = fsw.MakeDirectory(_process_root.CStr());
     if (mkdir_res != FilesystemResult::OK &&
         mkdir_res != FilesystemResult::AlreadyExistsAsDirectory) {
       // If directory creation failed, we have nowhere to put event files, so storage

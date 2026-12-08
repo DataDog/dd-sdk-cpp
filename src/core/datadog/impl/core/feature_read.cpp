@@ -50,4 +50,6 @@ BatchReader::Result BatchReader::ReadNext() {
   return Result{Result::Status::Success, TLVBlock{res.header.type, block_data}};
 }
 
+const DiagnosticLogger& BatchReader::GetLogger() const { return _logger; }
+
 }  // namespace datadog::impl

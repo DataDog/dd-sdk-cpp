@@ -62,6 +62,13 @@ class BatchReader {
    * Attempts to read the next block of TLV data from the open file.
    */
   Result ReadNext();
+
+  /**
+   * Returns the logger that this reader logs read errors to, which belongs to the
+   * upload thread. A feature can use it to log why it can't make a report from the
+   * batch, from the upload thread, without touching any state of its own.
+   */
+  const DiagnosticLogger& GetLogger() const;
 };
 
 }  // namespace datadog::impl

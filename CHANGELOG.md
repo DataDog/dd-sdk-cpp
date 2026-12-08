@@ -1,3 +1,13 @@
+## 0.11.0
+
+### Features
+
+- RUM now exposes `AddFeatureFlagEvaluation` and `AddFeatureFlagEvaluations`, allowing feature flag names and their evaluated values (as `dd_attribute_t` or `datadog::Attribute`) to be reported and surfaced in RUM views and session data.
+
+### Fixes
+
+- The SDK now builds cleanly on Windows when `UNICODE` (or `_UNICODE`) is defined.
+
 ## 0.10.0
 
 ### Breaking Changes
