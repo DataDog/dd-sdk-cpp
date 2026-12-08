@@ -56,6 +56,15 @@ def _flatten(results: Results) -> dict[Key, float]:
     return flat
 
 
+def _scenario_params(results: Results) -> dict[tuple[str, str], dict]:
+    """Returns the parameters that each scenario ran with, by (suite, name)."""
+    params: dict[tuple[str, str], dict] = {}
+    for result in results.results:
+        if 'params' in result:
+            params[(result['suite'], result['name'])] = result['params']
+    return params
+
+
 def _is_gated_key(key: Key, gated_metrics: set[str]) -> bool:
     """
     Returns true if the value at `key` is gated: a gated metric of a microbenchmark's
@@ -77,7 +86,9 @@ def compare(base: Results, head: Results, threshold: float, gated_metrics: set[s
     records a failed benchmark run, since its results are then incomplete, or if a gated
     value (see _is_gated_key()) increased by more than `threshold` (a fraction): every
     gated metric is one where lower is better, so decreases never fail. A benchmark on
-    only one side is reported as new or removed, and never fails by itself. Raises
+    only one side is reported as new or removed, and never fails by itself. A scenario
+    that ran with different parameters on each side, such as a smaller workload, did
+    different work, so its changes are reported but never gated. Raises
     RuntimeError if the files come from different modes (native or Callgrind), since
     they then hold different metrics.
     """
@@ -86,6 +97,14 @@ def compare(base: Results, head: Results, threshold: float, gated_metrics: set[s
     if base_mode != head_mode:
         # Every metric would show up as removed or new, so nothing would be compared
         raise RuntimeError(f'can\'t compare {base_mode} results with {head_mode} results')
+
+    base_params = _scenario_params(base)
+    head_params = _scenario_params(head)
+    changed_params = {
+        scenario: (base_params[scenario], head_params[scenario])
+        for scenario in sorted(base_params.keys() & head_params.keys())
+        if base_params[scenario] != head_params[scenario]
+    }
 
     base_flat = _flatten(base)
     head_flat = _flatten(head)
@@ -105,11 +124,18 @@ def compare(base: Results, head: Results, threshold: float, gated_metrics: set[s
 
         relative = change.relative
         gated = _is_gated_key(change.key, gated_metrics)
+        params_differ = gated and change.key[:2] in changed_params
+        gated = gated and not params_differ
         failed = gated and relative is not None and relative > threshold
-        marker = 'REGRESSION' if failed else ('gated' if gated else '')
+        marker = 'REGRESSION' if failed else ('gated' if gated else ('params differ' if params_differ else ''))
         print(f'  {label}  {format_value(metric, change.base)} -> {format_value(metric, change.head)}  ({relative:+.2%})  {marker}'.rstrip())
         if failed:
             regressions.append(change)
+
+    if changed_params:
+        print(f'\n{len(changed_params)} scenario(s) not gated, since their parameters differ:')
+        for (suite, name), (base_value, head_value) in changed_params.items():
+            print(f'  {suite}/{name}: base {base_value}, head {head_value}')
 
     # A failed run leaves its benchmark out of the results, or with fewer samples, so
     # a regression in it could go unnoticed

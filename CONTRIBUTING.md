@@ -115,7 +115,7 @@ python3 tools/benchmark/main.py compare --base base.json --head head.json \
     --callgrind-base base-callgrind.json --callgrind-head head-callgrind.json --threshold 0.03
 ```
 
-`compare` prints the change in every metric. It exits with a nonzero status if either revision's results record a failed run, or if a gated metric increased by more than the threshold: by default, instruction and allocation counts, since timings vary too much between runs to gate on. A microbenchmark is gated on its result, and a scenario on its overhead, since its baseline run executes no SDK code. A benchmark present in only one of the files is reported, not treated as a failure. `compare` refuses to compare a native results file with a Callgrind one, and each Callgrind file must come from the same commit, build configuration, compiler, and platform as its native counterpart.
+`compare` prints the change in every metric. It exits with a nonzero status if either revision's results record a failed run, or if a gated metric increased by more than the threshold: by default, instruction and allocation counts, since timings vary too much between runs to gate on. A microbenchmark is gated on its result, and a scenario on its overhead, since its baseline run executes no SDK code. A benchmark present in only one of the files is reported, not treated as a failure, and so is a scenario that ran with different parameters in each, since it did different work. `compare` refuses to compare a native results file with a Callgrind one, and each Callgrind file must come from the same commit, build configuration, compiler, and platform as its native counterpart.
 
 ### Developing benchmarks
 
