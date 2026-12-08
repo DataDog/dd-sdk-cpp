@@ -86,6 +86,7 @@ include:
   - local: ci/build-toolchain-images.yml
   - local: ci/check.yml
   - local: ci/test-linux.yml
+  - local: ci/benchmark-linux.yml
   - local: ci/test-macos.yml
   - local: ci/test-windows.yml
   - local: ci/package.yml

@@ -134,6 +134,13 @@ ENV PATH="/usr/lib/llvm-20/bin:${PATH}"
 ENV CC=clang-20
 ENV CXX=clang++-20
 
+# Build `ci/dd-sdk-cpp/clang20-bench` with: --target clang20-bench
+# Extends clang20 with Valgrind, whose Callgrind tool counts the instructions that the
+# benchmarks execute, and whose headers the benchmarks need at build time
+FROM clang20 AS clang20-bench
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends valgrind
+
 # Build `ci/dd-sdk-cpp/clang20-x86` with: --target clang20-x86
 # Extends clang20 with 32-bit cross-compilation support: gcc-multilib provides the
 # 32-bit glibc/libgcc stubs that Clang needs for -m32, and the :i386 library packages

@@ -1,0 +1,71 @@
+build-benchmark-image:
+  # Throwaway job: builds and pushes the clang20-bench toolchain image (clang20 plus
+  # Valgrind) that benchmark-linux runs in. Run it manually before benchmark-linux.
+  stage: build-toolchain-images
+  when: manual
+  except: [tags, schedules]
+  tags: [arch:amd64]
+  image: ${BUILD_STABLE_REGISTRY}/${DIND_IMAGE}
+  variables:
+    TOOLCHAIN_TARGET: clang20-bench
+  script:
+    - DIGEST_FILE=$(mktemp)
+    - export TOOLCHAIN_IMAGE="${DISTRIBUTION_REGISTRY}/${TOOLCHAIN_IMAGE_PATH}:${TOOLCHAIN_TARGET}-${LINUX_TOOLCHAIN_IMAGE_VERSION}"
+    - docker buildx build --target ${TOOLCHAIN_TARGET} --tag ${TOOLCHAIN_IMAGE} --label target=build --push --metadata-file ${DIGEST_FILE} ./ci/linux
+    - ddsign sign ${TOOLCHAIN_IMAGE} --docker-metadata-file ${DIGEST_FILE}
+
+benchmark-linux:
+  # Throwaway job for exercising tools/benchmark on Linux: builds the benchmarks, runs
+  # every suite natively and under Callgrind, and checks compare and upload against the
+  # results. Every step runs even if an earlier one fails, so that the artifacts hold as
+  # much data as possible; the job fails at the end if any step did. Runs manually, once
+  # build-benchmark-image has pushed its image.
+  stage: test
+  when: manual
+  dependencies: []
+  tags: [arch:amd64]
+  image: ${BUILD_STABLE_REGISTRY}/${TOOLCHAIN_IMAGE_PATH}:clang20-bench-${LINUX_TOOLCHAIN_IMAGE_VERSION}
+  timeout: 2h
+  allow_failure: true
+  variables:
+    BENCH_OUT: benchmark-results
+  script:
+    - valgrind --version
+    - ls /usr/include/valgrind/callgrind.h
+    - >
+      cmake
+      -DCMAKE_BUILD_TYPE=Release
+      -DDD_BUILD_BENCHMARKS=ON
+      -S . -B build-bench
+    - cmake --build build-bench --parallel ${NUM_PARALLEL_BUILD_JOBS}
+    - mkdir -p ${BENCH_OUT} && touch ${BENCH_OUT}/failed-steps.txt
+    - |
+      step() {
+        echo "=== $*"
+        "$@" || echo "exit $?: $*" | tee -a ${BENCH_OUT}/failed-steps.txt
+      }
+      B="python3 tools/benchmark/main.py"
+      BRANCH="--branch ${CI_COMMIT_REF_NAME}"
+      JOBS="--jobs ${NUM_PARALLEL_BUILD_JOBS}"
+
+      # Native and Callgrind results for the same build
+      step $B run $BRANCH $JOBS --out ${BENCH_OUT}/native.json
+      step $B run --callgrind $BRANCH $JOBS --out ${BENCH_OUT}/callgrind.json
+
+      # A second Callgrind run, and more reps per side, to see how much instruction
+      # counts vary between runs of the same build
+      step $B run --callgrind $BRANCH $JOBS --out ${BENCH_OUT}/callgrind-2.json
+      step $B scenarios --callgrind $BRANCH --reps 5 --out ${BENCH_OUT}/callgrind-reps5.json
+      # With a threshold of 0, this lists every count that increased; that's data, not a
+      # failure of the job
+      $B compare --base ${BENCH_OUT}/callgrind.json --head ${BENCH_OUT}/callgrind-2.json --threshold 0 | tee ${BENCH_OUT}/callgrind-aa.txt || true
+
+      # compare and upload against real files
+      step $B compare --base ${BENCH_OUT}/native.json --head ${BENCH_OUT}/native.json --callgrind-base ${BENCH_OUT}/callgrind.json --callgrind-head ${BENCH_OUT}/callgrind.json
+      step $B upload --dry-run ${BENCH_OUT}/native.json --callgrind ${BENCH_OUT}/callgrind.json
+    - cat ${BENCH_OUT}/failed-steps.txt
+    - test ! -s ${BENCH_OUT}/failed-steps.txt
+  artifacts:
+    when: always
+    paths:
+      - benchmark-results/
