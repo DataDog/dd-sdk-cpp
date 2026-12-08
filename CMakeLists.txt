@@ -72,7 +72,7 @@ option(DD_FEATURE_PROFILING "Build the Profiling feature" ON)
 option(DD_BUILD_EXAMPLES "Build examples" ${DD_DEVELOPMENT})
 option(DD_BUILD_TESTING "Build tests" ${DD_DEVELOPMENT})
 option(DD_BUILD_TOOLS "Build optional utilities from C++ source within tools/" ${DD_DEVELOPMENT})
-option(DD_BUILD_BENCHMARKS "Build the benchmarks in benchmarks/ (requires an optimized build of a static SDK with every feature, without sanitizers, asserts, or coverage)" OFF)
+option(DD_BUILD_BENCHMARKS "Build the benchmarks in benchmarks/ (requires an optimized build of a static SDK with every feature and a crash handler, without sanitizers, asserts, or coverage)" OFF)
 option(DD_BUILD_INSTALL "Enable install targets" ${PROJECT_IS_TOP_LEVEL})
 option(DD_BUILD_PACKAGE "Enable package targets and build required tools" ${PROJECT_IS_TOP_LEVEL})
 option(DD_ENABLE_GIT_REVISION_INFO "Stamp the build with the git branch name, commit sha, and blob hash of src/ (incl. pending changes) computed at configure-time" OFF)
@@ -118,6 +118,12 @@ if(DD_BUILD_BENCHMARKS)
     endif()
     if(DD_ENABLE_COVERAGE)
         message(FATAL_ERROR "DD_BUILD_BENCHMARKS can't be combined with DD_ENABLE_COVERAGE")
+    endif()
+
+    # With DD_CRASH_MODE=noop, crash reporting registers but installs no handler, so its
+    # scenario would measure a feature that does nothing
+    if(DD_CRASH_MODE STREQUAL "noop")
+        message(FATAL_ERROR "DD_BUILD_BENCHMARKS can't be combined with DD_CRASH_MODE=noop")
     endif()
 
     # Loading a shared library adds costs that a static SDK doesn't have, so the
