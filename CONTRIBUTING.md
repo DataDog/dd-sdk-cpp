@@ -80,6 +80,32 @@ Unit tests are written using [Catch2](https://github.com/catchorg/Catch2). If yo
 ctest --test-dir build
 ```
 
+### Running benchmarks
+
+The benchmarks measure what the SDK and each of its features cost an application. They only give meaningful results in an optimized build of a static SDK, with every feature and without sanitizers, asserts, or coverage, so they use a build directory of their own, configured with `DD_BUILD_BENCHMARKS` (which can't be combined with `DD_DEVELOPMENT` or `DD_BUILD_SHARED`):
+
+```
+cmake -DCMAKE_BUILD_TYPE=Release -DDD_BUILD_BENCHMARKS=ON -S . -B build-bench
+cmake --build build-bench
+```
+
+This builds two kinds of benchmark into `build-bench/benchmarks/`:
+
+- `micro` runs [Google Benchmark](https://github.com/google/benchmark) microbenchmarks of SDK operations. Besides timings, it counts the calls to `operator new` and the bytes allocated per iteration, and the peak heap usage, on every thread.
+- `scenarios` is a small app with one scenario per feature (`logging`, `rum`, `crash_reporting`, and `profiling` in builds with the dd-win-prof profiler), plus `typical`, which uses the typical set of features together. It runs one scenario per process, either instrumented, with only that scenario's features registered, or with `--baseline`, which runs the same code without initializing the SDK or calling it. The difference between the two runs' CPU time, resident memory, and thread count is the features' cost. CPU time is reported for the whole run, and separately for each phase: starting the SDK, using it, and stopping it. Resident memory is reported at the end of starting and of using the SDK, along with its peak. Each run keeps going for 5 seconds after its workload (`idle_ms`), so that the SDK's background work is included. Uploads are left for the SDK's `Stop()`, so a run fails if its workload and idle period together last more than 9 seconds, after which the SDK could have started uploading.
+
+`tools/benchmark/main.py` runs them and writes the results to a JSON file, under `build-bench/benchmark-results/` by default. It only needs a stock Python 3.12+:
+
+```
+python3 tools/benchmark/main.py micro       # microbenchmarks
+python3 tools/benchmark/main.py scenarios   # scenario benchmarks, against a local stub intake
+python3 tools/benchmark/main.py run         # all of the above, into one file
+```
+
+`cmake --build build-bench --target run-benchmarks` builds the benchmarks and runs `run`.
+
+The `scenarios` subcommand alternates baseline and instrumented runs, 5 of each by default (`--reps`), and reports the median of each side and the difference between them, with a 95% confidence interval. `--scenario NAME` runs a single scenario, and `--param SCENARIO.KEY=VALUE` changes its workload, e.g. `--param logging.count=5000`; `build-bench/benchmarks/scenarios --list` lists the scenarios.
+
 ### Developing benchmarks
 
 `benchmarks/` has two kinds of benchmark, which answer different questions:
@@ -172,7 +198,7 @@ Within a module's directory, `datadog/c/` and `datadog/cpp/` implement that modu
     - Multiple crash-handling mechanisms are planned; currently only `DD_CRASH_MODE=inprocess` is supported.
 - [`src/profiling/`][profiling] configures and starts the dd-win-prof Windows profiler when the SDK starts, and stops it when the SDK stops. dd-win-prof hands each profile it produces to the feature, which stores it, with metadata describing it, for the Core to upload. Only available when building for Windows x64 with `DD_ENABLE_PROFILING=ON`; in all other builds the feature is a no-op.
 - [`tests/`][tests]: Unit tests for code in `src/`, along with test-only support code.
-- [`benchmarks/`][benchmarks]: Microbenchmarks of SDK operations (see [Running benchmarks](#running-benchmarks)).
+- [`benchmarks/`][benchmarks]: Microbenchmarks of SDK operations, and scenario benchmarks that measure the SDK's cost to a whole process (see [Running benchmarks](#running-benchmarks)).
 - [`examples/`][examples] demonstrates usage of both C and C++ APIs.
 
 [include-c]: ./include-c/
