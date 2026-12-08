@@ -119,6 +119,12 @@ CommandResult Handle(State& state, const CommandInput& input) {
   if (input.Peek() == "add-view-attribute") {
     return HandleAddViewAttribute(state, input.Shift());
   }
+  if (input.Peek() == "add-feature-flag-evaluation") {
+    return HandleAddFeatureFlagEvaluation(state, input.Shift());
+  }
+  if (input.Peek() == "add-feature-flag-evaluations") {
+    return HandleAddFeatureFlagEvaluations(state, input.Shift());
+  }
   if (input.Peek() == "stop-session") {
     return HandleStopSession(state, input.Shift());
   }

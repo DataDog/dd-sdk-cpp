@@ -13,7 +13,8 @@ async def main(t: TestContext):
 
     Performs a basic smoke test to verify that we can register the RUM feature and
     generate view, action, resource, and error events, with custom attributes applied at
-    the global, view, and per-event levels.
+    the global, view, and per-event levels, and with feature flag evaluations recorded
+    on the view.
     """
     p = t.spawn_repl()
     p.run("""
@@ -34,6 +35,12 @@ async def main(t: TestContext):
     p.run("""
         start-view home name:"Home" attr:section:main
         add-view-attribute attr:variant:b
+    """)
+
+    # Record feature flag evaluations, singly and in a batch
+    p.run("""
+        add-feature-flag-evaluation attr:flag-a:on
+        add-feature-flag-evaluations attr:flag-b:variant-2 attr:flag-c:control
     """)
 
     # Add an action with a per-event attribute
@@ -90,6 +97,15 @@ async def main(t: TestContext):
     final_view = next(v for v in reversed(views) if not v['view']['is_active'])
     assert final_view.get('context', {}).get('variant') == 'b', \
         f'Expected context.variant=b on final view event, got: {final_view}'
+
+    # The final view event should carry every feature flag evaluation
+    want_flags = {'flag-a': 'on', 'flag-b': 'variant-2', 'flag-c': 'control'}
+    assert final_view.get('feature_flags') == want_flags, \
+        f'Expected feature_flags={want_flags} on final view event, got: {final_view}'
+
+    # The error, which occurred after the evaluations, should carry them too
+    assert errors[0].get('feature_flags') == want_flags, \
+        f'Expected feature_flags={want_flags} on error, got: {errors[0]}'
 
     # Action should carry its per-event attribute
     action_ctx = actions[0].get('context', {})

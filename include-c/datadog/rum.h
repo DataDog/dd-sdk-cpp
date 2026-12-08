@@ -252,6 +252,62 @@ DATADOG_API void dd_rum_add_view_attribute(
 DATADOG_API void dd_rum_remove_view_attribute(dd_rum_t* rum, const char* name);
 
 /**
+ * Adds the result of evaluating the feature flag `name` to the current view. `name`
+ * must be a non-empty string.
+ *
+ * Feature flag evaluations are local to the active view and are cleared when the view
+ * is stopped. To add more than one evaluation at the same time, consider using
+ * dd_rum_add_feature_flag_evaluations() instead.
+ */
+DATADOG_API void dd_rum_add_feature_flag_evaluation(
+    dd_rum_t* rum, const char* name, const dd_attribute_t* value
+);
+
+/**
+ * A set of feature flag evaluations to pass to dd_rum_add_feature_flag_evaluations().
+ * Create one with dd_rum_feature_flag_evaluations_create(), add entries with
+ * dd_rum_feature_flag_evaluations_set(), and release it with
+ * dd_rum_feature_flag_evaluations_destroy().
+ */
+typedef struct dd_rum_feature_flag_evaluations dd_rum_feature_flag_evaluations_t;
+
+/**
+ * Creates an empty set of feature flag evaluations. You MUST call
+ * dd_rum_feature_flag_evaluations_destroy() when finished with it.
+ */
+DATADOG_API dd_rum_feature_flag_evaluations_t* dd_rum_feature_flag_evaluations_create(
+    void
+);
+
+/**
+ * Destroys a set of feature flag evaluations.
+ */
+DATADOG_API void dd_rum_feature_flag_evaluations_destroy(
+    dd_rum_feature_flag_evaluations_t* evaluations
+);
+
+/**
+ * Sets the result of evaluating the feature flag `name`, replacing any previous value.
+ * `name` must be a non-empty string; otherwise, the entry is ignored.
+ */
+DATADOG_API void dd_rum_feature_flag_evaluations_set(
+    dd_rum_feature_flag_evaluations_t* evaluations,
+    const char* name,
+    const dd_attribute_t* value
+);
+
+/**
+ * Adds the results of evaluating a set of feature flags to the current view. The
+ * caller retains ownership of `evaluations`.
+ *
+ * Feature flag evaluations are local to the active view and are cleared when the view
+ * is stopped.
+ */
+DATADOG_API void dd_rum_add_feature_flag_evaluations(
+    dd_rum_t* rum, const dd_rum_feature_flag_evaluations_t* evaluations
+);
+
+/**
  * Stops any active RUM views that have the given key, optionally including the provided
  * set of custom user attributes in the final event sent for that view.
  */

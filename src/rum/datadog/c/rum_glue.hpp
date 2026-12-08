@@ -46,6 +46,14 @@ struct dd_rum_config {
   }
 };
 
+/**
+ * Implementation of the C API's opaque feature flag evaluations handle: an object
+ * attribute that maps each flag name to the value it evaluated to.
+ */
+struct dd_rum_feature_flag_evaluations {
+  datadog::Attribute flags{datadog::Attribute::Object()};
+};
+
 struct dd_rum {
   std::shared_ptr<datadog::impl::Rum> impl;
   datadog::impl::DiagnosticLogger diagnostic_logger;

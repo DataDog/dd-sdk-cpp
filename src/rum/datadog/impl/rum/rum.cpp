@@ -330,6 +330,21 @@ void Rum::RemoveViewAttribute(std::string_view name) {
   DispatchAsync(RumCommand::RemoveViewAttribute(GetBaseCommandParams(), name));
 }
 
+void Rum::AddFeatureFlagEvaluation(std::string_view name, const Attribute& value) {
+  Attribute flags = Attribute::Object(1);
+  flags.SetObjectProperty(name, value);
+  DispatchAsync(RumCommand::AddFeatureFlagEvaluations(GetBaseCommandParams(), flags));
+}
+
+void Rum::AddFeatureFlagEvaluations(const Attribute& flags) {
+  // No flags given; there's nothing to record, so don't trigger a view update
+  if (flags.GetObjectPropertyCount() == 0) {
+    return;
+  }
+
+  DispatchAsync(RumCommand::AddFeatureFlagEvaluations(GetBaseCommandParams(), flags));
+}
+
 void Rum::StopView(std::string_view key, const Attribute& attributes) {
   // Dispatch a StopView command
   DispatchAsync(RumCommand::StopView(GetBaseCommandParams(attributes), key));

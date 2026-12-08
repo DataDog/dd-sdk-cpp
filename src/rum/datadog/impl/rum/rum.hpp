@@ -92,6 +92,20 @@ class Rum final : public Feature {
    */
   void RemoveViewAttribute(std::string_view name);
 
+  /**
+   * Handles an AddFeatureFlagEvaluation API call, recording the value that a single
+   * feature flag evaluated to in the active view scope.
+   */
+  void AddFeatureFlagEvaluation(std::string_view name, const Attribute& value);
+
+  /**
+   * Handles an AddFeatureFlagEvaluations API call, recording the values that several
+   * feature flags evaluated to in the active view scope. `flags` is an object attribute
+   * mapping each flag name to its value, as built by RumFeatureFlagEvaluations.
+   * If `flags` is empty, no command is dispatched.
+   */
+  void AddFeatureFlagEvaluations(const Attribute& flags);
+
   /** Handles a StopView API call, ending the view that corresponds to the given key. */
   void StopView(std::string_view key, const Attribute& attributes = Attribute());
 
