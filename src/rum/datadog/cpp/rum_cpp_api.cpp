@@ -59,6 +59,31 @@ RumConfig& RumConfig::SetContextReceiver(RumContextReceiver receiver) {
   return *this;
 }
 
+RumFeatureFlagEvaluations::RumFeatureFlagEvaluations() : _flags(Attribute::Object()) {}
+RumFeatureFlagEvaluations::~RumFeatureFlagEvaluations() = default;
+
+RumFeatureFlagEvaluations::RumFeatureFlagEvaluations(
+    const RumFeatureFlagEvaluations&
+) noexcept = default;
+RumFeatureFlagEvaluations& RumFeatureFlagEvaluations::operator=(
+    const RumFeatureFlagEvaluations&
+) noexcept = default;
+RumFeatureFlagEvaluations::RumFeatureFlagEvaluations(
+    RumFeatureFlagEvaluations&&
+) noexcept = default;
+RumFeatureFlagEvaluations& RumFeatureFlagEvaluations::operator=(
+    RumFeatureFlagEvaluations&&
+) noexcept = default;
+
+RumFeatureFlagEvaluations& RumFeatureFlagEvaluations::Set(
+    std::string_view name, const Attribute& value
+) {
+  if (!name.empty()) {
+    _flags.SetObjectProperty(name, value);
+  }
+  return *this;
+}
+
 Rum::Rum(Rum::PrivateCtorTag)
     : _impl(nullptr),
       _diagnostic_handler(nullptr),
@@ -151,6 +176,27 @@ void Rum::RemoveViewAttribute(std::string_view name) {
 
   if (_impl) {
     _impl->RemoveViewAttribute(name);
+  }
+}
+
+void Rum::AddFeatureFlagEvaluation(std::string_view name, const Attribute& value) {
+  // Require a non-empty flag name
+  if (name.empty()) {
+    impl::DiagnosticLogger{_diagnostic_handler, _diagnostic_threshold}.Warning(
+        "Rum::AddFeatureFlagEvaluation call ignored: application must supply a "
+        "non-empty flag name"
+    );
+    return;
+  }
+
+  if (_impl) {
+    _impl->AddFeatureFlagEvaluation(name, value);
+  }
+}
+
+void Rum::AddFeatureFlagEvaluations(const RumFeatureFlagEvaluations& evaluations) {
+  if (_impl) {
+    _impl->AddFeatureFlagEvaluations(evaluations._flags);
   }
 }
 

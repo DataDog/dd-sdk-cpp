@@ -797,7 +797,7 @@ struct RumViewEvent {
   // NYI: stream
   // From view-schema.json
   std::string_view type{"view"};
-  // NYI: feature_flags
+  OmitIfZero<Attribute> feature_flags;
   // NYI: privacy
 
   explicit RumViewEvent(
@@ -1046,8 +1046,8 @@ DATADOG_JSON_STRUCT(
     DATADOG_JSON_FIELD(context),
     // NYI: stream
     // From view-schema.json
-    DATADOG_JSON_FIELD(type)
-    // NYI: feature_flags
+    DATADOG_JSON_FIELD(type),
+    DATADOG_JSON_FIELD(feature_flags)
     // NYI: privacy
 )
 
@@ -1899,7 +1899,7 @@ struct RumErrorEvent {
   std::string_view type{"error"};
   Error error;
   OmitIfNoValue<Freeze> freeze;
-  // NYI: feature_flags
+  OmitIfZero<Attribute> feature_flags;
 
   explicit RumErrorEvent(
       Timestamp in_date,
@@ -2068,8 +2068,8 @@ DATADOG_JSON_STRUCT(
     // From error-schema.json
     DATADOG_JSON_FIELD(type),
     DATADOG_JSON_FIELD(error),
-    DATADOG_JSON_FIELD(freeze)
-    // NYI: feature_flags
+    DATADOG_JSON_FIELD(freeze),
+    DATADOG_JSON_FIELD(feature_flags)
 )
 
 // === Long Task Event ===

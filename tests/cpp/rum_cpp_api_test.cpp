@@ -50,6 +50,11 @@ TEST_CASE("Rum null safety", "[unit][rum][cpp-api]") {
       rum->RemoveViewAttribute("something");
       rum->StopView("foo", attributes);
 
+      rum->AddFeatureFlagEvaluation("flag-a", Attribute::String("on"));
+      rum->AddFeatureFlagEvaluations(
+          RumFeatureFlagEvaluations().Set("flag-b", Attribute::String("x"))
+      );
+
       rum->AddAction(RumActionType::Click, "Button");
       rum->StartAction(RumActionType::Click, "Button");
       rum->StopAction(RumActionType::Click, "Button");
@@ -239,6 +244,10 @@ TEST_CASE("Rum usage when SDK not running", "[unit][rum][cpp-api]") {
     rum->RemoveAttribute("attr1");
     rum->StartView("bar", "Bar");
     rum->AddViewAttribute("attr2", Attribute::Int(100));
+    rum->AddFeatureFlagEvaluation("flag-a", Attribute::String("on"));
+    rum->AddFeatureFlagEvaluations(
+        RumFeatureFlagEvaluations().Set("flag-b", Attribute::String("x"))
+    );
     rum->AddAction(RumActionType::Custom, "action1");
     rum->StartResource("res1", RumResourceMethod::Post, "http://api/foo");
     rum->StopResource("res1", 204, 0, RumResourceType::Fetch);
@@ -477,6 +486,19 @@ TEST_CASE("Rum argument validation", "[unit][rum][cpp-api]") {
          with_rum(config, core, [](std::shared_ptr<Rum> rum) { rum->StopView(""); });
        },
        {"Rum::StopView call ignored: application must supply a non-empty view key"},
+       {}},
+
+      // === AddFeatureFlagEvaluation() ===
+
+      {"M print warning W AddFeatureFlagEvaluation is called with empty name",
+       [&](RumConfig& config, std::shared_ptr<Core>& core) {
+         with_rum(config, core, [](std::shared_ptr<Rum> rum) {
+           rum->StartView("my-view");
+           rum->AddFeatureFlagEvaluation("", Attribute::String("on"));
+         });
+       },
+       {"Rum::AddFeatureFlagEvaluation call ignored: application must supply a "
+        "non-empty flag name"},
        {}},
 
       // === AddAction() / StartAction() ===
@@ -1709,6 +1731,106 @@ TEST_CASE("Rum events", "[unit][rum][cpp-api]") {
        }},
 
       // === Actions (continuous: StartAction(), StopAction()) ===
+
+      // === Feature flags ===
+
+      {"M send view update with feature_flags W AddFeatureFlagEvaluation is called",
+       [](RumConfig&) {},
+       [](std::shared_ptr<Rum>& rum, MockClock&) {
+         // When we start a view and then record a feature flag evaluation
+         rum->StartView("my-view", "My View");
+         rum->AddFeatureFlagEvaluation("flag-a", Attribute::String("on"));
+       },
+       [](const nlohmann::json& events) {
+         // Then the initial view event has no feature flags, and the view update that
+         // follows carries the evaluated flag
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 2);
+         REQUIRE(!views[0].contains("feature_flags"));
+         REQUIRE(views[1]["feature_flags"] == nlohmann::json{{"flag-a", "on"}});
+       }},
+
+      {"M send a single view update W AddFeatureFlagEvaluations is called",
+       [](RumConfig&) {},
+       [](std::shared_ptr<Rum>& rum, MockClock&) {
+         // When we start a view and record a batch of evaluations, in which one flag is
+         // set twice
+         rum->StartView("my-view", "My View");
+         RumFeatureFlagEvaluations evaluations;
+         evaluations.Set("flag-a", Attribute::String("on"))
+             .Set("flag-b", Attribute::String("variant-2"))
+             .Set("flag-a", Attribute::String("off"));
+         rum->AddFeatureFlagEvaluations(evaluations);
+
+         // And then modify the set after the call
+         evaluations.Set("flag-b", Attribute::String("variant-3"));
+       },
+       [](const nlohmann::json& events) {
+         // Then a single view update carries the latest value set for each flag as of
+         // the call
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 2);
+         REQUIRE(
+             views[1]["feature_flags"] ==
+             nlohmann::json{{"flag-a", "off"}, {"flag-b", "variant-2"}}
+         );
+       }},
+
+      {"M retain value types W feature flags are evaluated to non-string values",
+       [](RumConfig&) {},
+       [](std::shared_ptr<Rum>& rum, MockClock&) {
+         // When we record flags evaluating to a boolean, an integer, and an object,
+         // both singly and in a batch
+         rum->StartView("my-view", "My View");
+         rum->AddFeatureFlagEvaluation("flag-bool", Attribute::Bool(true));
+         Attribute obj = Attribute::Object(1);
+         obj.SetObjectProperty("color", Attribute::String("blue"));
+         rum->AddFeatureFlagEvaluations(
+             RumFeatureFlagEvaluations()
+                 .Set("flag-int", Attribute::Int(1))
+                 .Set("flag-obj", obj)
+         );
+       },
+       [](const nlohmann::json& events) {
+         // Then the latest view update carries each value with its original type
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 3);
+         REQUIRE(
+             views[2]["feature_flags"] ==
+             nlohmann::json{
+                 {"flag-bool", true}, {"flag-int", 1}, {"flag-obj", {{"color", "blue"}}}
+             }
+         );
+       }},
+
+      {"M ignore entry W RumFeatureFlagEvaluations::Set is called with empty name",
+       [](RumConfig&) {},
+       [](std::shared_ptr<Rum>& rum, MockClock&) {
+         // When we build a set with one valid entry and one entry with an empty name
+         rum->StartView("my-view", "My View");
+         rum->AddFeatureFlagEvaluations(
+             RumFeatureFlagEvaluations()
+                 .Set("flag-a", Attribute::String("on"))
+                 .Set("", Attribute::String("on"))
+         );
+       },
+       [](const nlohmann::json& events) {
+         // Then the view update carries only the valid entry
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 2);
+         REQUIRE(views[1]["feature_flags"] == nlohmann::json{{"flag-a", "on"}});
+       }},
+
+      {"M send no view update W AddFeatureFlagEvaluations is called with an empty set",
+       [](RumConfig&) {},
+       [](std::shared_ptr<Rum>& rum, MockClock&) {
+         rum->StartView("my-view", "My View");
+         rum->AddFeatureFlagEvaluations(RumFeatureFlagEvaluations());
+       },
+       [](const nlohmann::json& events) {
+         // Then only the initial view event is sent
+         REQUIRE(filter_events("view", events).size() == 1);
+       }},
 
       {"M not send action event W action remains active",
        [](RumConfig&) {

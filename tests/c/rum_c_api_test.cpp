@@ -21,6 +21,22 @@
 
 using namespace datadog;
 
+// Records a string-valued feature flag evaluation on the current view
+static void add_string_flag(dd_rum_t* rum, const char* name, const char* value) {
+  dd_attribute_t attr = dd_attribute_string(value);
+  dd_rum_add_feature_flag_evaluation(rum, name, &attr);
+  dd_attribute_free(&attr);
+}
+
+// Sets a string-valued entry in a set of feature flag evaluations
+static void set_string_flag(
+    dd_rum_feature_flag_evaluations_t* evaluations, const char* name, const char* value
+) {
+  dd_attribute_t attr = dd_attribute_string(value);
+  dd_rum_feature_flag_evaluations_set(evaluations, name, &attr);
+  dd_attribute_free(&attr);
+}
+
 TEST_CASE("dd_rum null safety", "[unit][rum][c-api]") {
   SECTION("M safely do nothing W target object is null") {
     dd_attribute_t int_100 = dd_attribute_int(100);
@@ -49,6 +65,18 @@ TEST_CASE("dd_rum null safety", "[unit][rum][c-api]") {
     dd_rum_remove_view_attribute(nullptr, "something");
     dd_rum_stop_view(nullptr, "foo", nullptr);
     dd_rum_stop_view(nullptr, "foo", &obj);
+
+    dd_rum_feature_flag_evaluations_t* evaluations =
+        dd_rum_feature_flag_evaluations_create();
+    REQUIRE(evaluations != nullptr);
+    set_string_flag(evaluations, "flag-a", "on");
+    set_string_flag(evaluations, nullptr, "on");
+    dd_rum_feature_flag_evaluations_set(evaluations, "flag-a", nullptr);
+    set_string_flag(nullptr, "flag-a", "on");
+    add_string_flag(nullptr, "flag-a", "on");
+    dd_rum_add_feature_flag_evaluations(nullptr, evaluations);
+    dd_rum_feature_flag_evaluations_destroy(evaluations);
+    dd_rum_feature_flag_evaluations_destroy(nullptr);
 
     dd_rum_add_action(nullptr, DD_RUM_ACTION_TYPE_CLICK, "Button", &obj);
     dd_rum_start_action(nullptr, DD_RUM_ACTION_TYPE_CLICK, "Button", &obj);
@@ -315,6 +343,12 @@ TEST_CASE("dd_rum usage when SDK not running", "[unit][rum][c-api]") {
     dd_rum_remove_attribute(rum, "attr1");
     dd_rum_start_view(rum, "bar", "Bar", nullptr);
     dd_rum_add_view_attribute(rum, "attr2", &int_100);
+    add_string_flag(rum, "flag-a", "on");
+    dd_rum_feature_flag_evaluations_t* evaluations =
+        dd_rum_feature_flag_evaluations_create();
+    set_string_flag(evaluations, "flag-b", "variant-2");
+    dd_rum_add_feature_flag_evaluations(rum, evaluations);
+    dd_rum_feature_flag_evaluations_destroy(evaluations);
     dd_rum_add_action(rum, DD_RUM_ACTION_TYPE_CUSTOM, "action1", NULL);
     dd_rum_start_resource(
         rum, "res1", DD_RUM_RESOURCE_METHOD_POST, "http://api/foo", NULL
@@ -513,6 +547,14 @@ TEST_CASE("dd_rum argument validation", "[unit][rum][c-api]") {
          dd_rum_add_view_attribute(rum, "baz", &str_val);
          dd_rum_remove_view_attribute(rum, "bar");
 
+         // Record feature flag evaluations, singly and in a batch
+         add_string_flag(rum, "flag-a", "on");
+         dd_rum_feature_flag_evaluations_t* evaluations =
+             dd_rum_feature_flag_evaluations_create();
+         set_string_flag(evaluations, "flag-b", "variant-2");
+         dd_rum_add_feature_flag_evaluations(rum, evaluations);
+         dd_rum_feature_flag_evaluations_destroy(evaluations);
+
          // Stop the view
          dd_rum_stop_view(rum, "my-view", nullptr);
 
@@ -696,6 +738,53 @@ TEST_CASE("dd_rum argument validation", "[unit][rum][c-api]") {
        },
        {"dd_rum_remove_view_attribute call ignored: application must supply an "
         "attribute name"},
+       {}},
+
+      // === dd_rum_add_feature_flag_evaluation[s]() ===
+
+      {"M print warning W dd_rum_add_feature_flag_evaluation is called with NULL name",
+       [&](dd_rum_config_t* config, dd_core_t* core) {
+         with_rum(config, core, [](dd_rum_t* rum) {
+           dd_rum_start_view(rum, "my-view", "My View", nullptr);
+           add_string_flag(rum, nullptr, "on");
+         });
+       },
+       {"dd_rum_add_feature_flag_evaluation call ignored: application must supply a "
+        "non-empty flag name"},
+       {}},
+
+      {"M print warning W dd_rum_add_feature_flag_evaluation is called with empty name",
+       [&](dd_rum_config_t* config, dd_core_t* core) {
+         with_rum(config, core, [](dd_rum_t* rum) {
+           dd_rum_start_view(rum, "my-view", "My View", nullptr);
+           add_string_flag(rum, "", "on");
+         });
+       },
+       {"dd_rum_add_feature_flag_evaluation call ignored: application must supply a "
+        "non-empty flag name"},
+       {}},
+
+      {"M print warning W dd_rum_add_feature_flag_evaluation is called with NULL value",
+       [&](dd_rum_config_t* config, dd_core_t* core) {
+         with_rum(config, core, [](dd_rum_t* rum) {
+           dd_rum_start_view(rum, "my-view", "My View", nullptr);
+           dd_rum_add_feature_flag_evaluation(rum, "flag-a", nullptr);
+         });
+       },
+       {"dd_rum_add_feature_flag_evaluation call ignored: application must supply a "
+        "flag value"},
+       {}},
+
+      {"M print warning W dd_rum_add_feature_flag_evaluations is called with NULL "
+       "evaluations",
+       [&](dd_rum_config_t* config, dd_core_t* core) {
+         with_rum(config, core, [](dd_rum_t* rum) {
+           dd_rum_start_view(rum, "my-view", "My View", nullptr);
+           dd_rum_add_feature_flag_evaluations(rum, nullptr);
+         });
+       },
+       {"dd_rum_add_feature_flag_evaluations call ignored: application must supply a "
+        "set of feature flag evaluations"},
        {}},
 
       // === dd_rum_add_action() / dd_rum_start_action() ===
@@ -2152,6 +2241,309 @@ TEST_CASE("dd_rum events", "[unit][rum][c-api]") {
        }},
 
       // === Actions (continuous: start_action(), stop_action()) ===
+
+      // === Feature flags ===
+
+      {"M send view update with feature_flags W dd_rum_add_feature_flag_evaluation "
+       "is called",
+       [](dd_rum_config_t*) {
+         // Given an ordinary RUM config
+       },
+       [](dd_rum_t* rum, MockClock& clock) {
+         // When we start a view and then record a feature flag evaluation 5ms later
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         clock.TickMilliseconds(5);
+         add_string_flag(rum, "flag-a", "on");
+       },
+       [](const nlohmann::json& events) {
+         // Then we get the initial view event, with no feature flags
+         REQUIRE(events.size() == 2);
+         REQUIRE(!events[0].contains("feature_flags"));
+
+         // And a view update that carries the evaluated flag
+         RequireEventMatch(events[1], DATADOG_RUM_EVENT_LITERAL(R"({
+            "type": "view",
+            "date": 1700000000000,
+            "ddtags": "service:mock-service,version:mock-application-version,env:mock-env,sdk_version:1.2.3",
+            "os": {
+              "name": "MockOS",
+              "version": "1.0.0",
+              "build": "12345",
+              "version_major": "1"
+            },
+            "device": {
+              "type": "desktop",
+              "name": "MockDevice",
+              "model": "MockModel",
+              "brand": "MockBrand",
+              "architecture": "x86_64",
+              "locale": "en-US",
+              "time_zone": "UTC"
+            },
+            "application": {
+              "id": "a991ca10-4004-4004-4004-beefbeefbeef"
+            },
+            "session": {
+              "id": "${__NONZERO_UUID__}",
+              "type": "user",
+              "is_active": true
+            },
+            "view": {
+              "id": "${__NONZERO_UUID__}",
+              "url": "my-view",
+              "name": "My View",
+              "is_active": true,
+              "time_spent": 5000000,
+              "action": {"count": 0},
+              "error": {"count": 0},
+              "resource": {"count": 0}
+            },
+            "_dd": {
+              "format_version": 2,
+              "document_version": 1
+            },
+            "feature_flags": {
+              "flag-a": "on"
+            }
+          })"));
+       }},
+
+      {"M send a single view update W dd_rum_add_feature_flag_evaluations is called",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we start a view and record two evaluations in a batch
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         dd_rum_feature_flag_evaluations_t* evaluations =
+             dd_rum_feature_flag_evaluations_create();
+         set_string_flag(evaluations, "flag-a", "on");
+         set_string_flag(evaluations, "flag-b", "variant-2");
+         dd_rum_add_feature_flag_evaluations(rum, evaluations);
+
+         // And then modify the set after the call
+         set_string_flag(evaluations, "flag-a", "off");
+         dd_rum_feature_flag_evaluations_destroy(evaluations);
+       },
+       [](const nlohmann::json& events) {
+         // Then we get the initial view event and a single view update, carrying both
+         // flags with the values they had when the call was made
+         REQUIRE(events.size() == 2);
+         REQUIRE(
+             events[1]["feature_flags"] ==
+             nlohmann::json{{"flag-a", "on"}, {"flag-b", "variant-2"}}
+         );
+       }},
+
+      {"M retain value types W feature flags are evaluated to non-string values",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we record flags evaluating to a boolean, an integer, and an object,
+         // both singly and in a batch
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         dd_attribute_t bool_val = dd_attribute_bool(true);
+         dd_rum_add_feature_flag_evaluation(rum, "flag-bool", &bool_val);
+
+         dd_attribute_t int_val = dd_attribute_int(1);
+         dd_attribute_t str_val = dd_attribute_string("blue");
+         dd_attribute_t obj_val = dd_attribute_object(1);
+         dd_attribute_object_property_set(&obj_val, "color", &str_val);
+         dd_rum_feature_flag_evaluations_t* evaluations =
+             dd_rum_feature_flag_evaluations_create();
+         dd_rum_feature_flag_evaluations_set(evaluations, "flag-int", &int_val);
+         dd_rum_feature_flag_evaluations_set(evaluations, "flag-obj", &obj_val);
+         dd_rum_add_feature_flag_evaluations(rum, evaluations);
+         dd_rum_feature_flag_evaluations_destroy(evaluations);
+
+         dd_attribute_free(&bool_val);
+         dd_attribute_free(&int_val);
+         dd_attribute_free(&str_val);
+         dd_attribute_free(&obj_val);
+       },
+       [](const nlohmann::json& events) {
+         // Then the latest view update carries each value with its original type
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 3);
+         REQUIRE(
+             views[2]["feature_flags"] ==
+             nlohmann::json{
+                 {"flag-bool", true}, {"flag-int", 1}, {"flag-obj", {{"color", "blue"}}}
+             }
+         );
+       }},
+
+      {"M ignore entry W dd_rum_feature_flag_evaluations_set is called with empty name",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we build a set with one valid entry and one entry with an empty name
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         dd_rum_feature_flag_evaluations_t* evaluations =
+             dd_rum_feature_flag_evaluations_create();
+         set_string_flag(evaluations, "flag-a", "on");
+         set_string_flag(evaluations, "", "on");
+         dd_rum_add_feature_flag_evaluations(rum, evaluations);
+         dd_rum_feature_flag_evaluations_destroy(evaluations);
+       },
+       [](const nlohmann::json& events) {
+         // Then the view update carries only the valid entry
+         REQUIRE(events.size() == 2);
+         REQUIRE(events[1]["feature_flags"] == nlohmann::json{{"flag-a", "on"}});
+       }},
+
+      {"M send no view update W dd_rum_add_feature_flag_evaluations is called with an "
+       "empty set",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we start a view and record an empty set of evaluations
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         dd_rum_feature_flag_evaluations_t* evaluations =
+             dd_rum_feature_flag_evaluations_create();
+         dd_rum_add_feature_flag_evaluations(rum, evaluations);
+         dd_rum_feature_flag_evaluations_destroy(evaluations);
+       },
+       [](const nlohmann::json& events) {
+         // Then only the initial view event is sent
+         REQUIRE(events.size() == 1);
+       }},
+
+      {"M keep latest value per flag W a flag is evaluated more than once",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we record two flags, then re-evaluate the first of them
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         add_string_flag(rum, "flag-a", "on");
+         add_string_flag(rum, "flag-b", "variant-2");
+         add_string_flag(rum, "flag-a", "off");
+         dd_rum_stop_view(rum, "my-view", nullptr);
+       },
+       [](const nlohmann::json& events) {
+         // Then the final view event has the latest value for each flag
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 5);
+         REQUIRE(
+             views[4]["feature_flags"] ==
+             nlohmann::json{{"flag-a", "off"}, {"flag-b", "variant-2"}}
+         );
+       }},
+
+      {"M reset feature flags W a new view is started",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we record a flag in one view, then start another view
+         dd_rum_start_view(rum, "first-view", "First View", nullptr);
+         add_string_flag(rum, "flag-a", "on");
+         dd_rum_start_view(rum, "second-view", "Second View", nullptr);
+       },
+       [](const nlohmann::json& events) {
+         // Then the first view's final event keeps its flags
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 4);
+         REQUIRE(views[2]["view"]["url"] == "first-view");
+         REQUIRE(views[2]["feature_flags"] == nlohmann::json{{"flag-a", "on"}});
+
+         // And the second view starts with no flags
+         REQUIRE(views[3]["view"]["url"] == "second-view");
+         REQUIRE(!views[3].contains("feature_flags"));
+       }},
+
+      {"M drop evaluation W no view is active",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we record a flag before any view exists, then start a view
+         add_string_flag(rum, "flag-a", "on");
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+       },
+       [](const nlohmann::json& events) {
+         // Then the view has no feature flags
+         REQUIRE(events.size() == 1);
+         REQUIRE(!events[0].contains("feature_flags"));
+       }},
+
+      {"M include feature_flags in error event W dd_rum_add_error is called",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock& clock) {
+         // When we record a flag in a view and then record an error at T+5ms
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         add_string_flag(rum, "flag-a", "on");
+         clock.TickMilliseconds(5);
+         dd_rum_add_error(
+             rum,
+             DD_RUM_ERROR_SOURCE_SOURCE,
+             "Something went wrong",
+             "AssertionError",
+             "stack\ntrace",
+             NULL
+         );
+       },
+       [](const nlohmann::json& events) {
+         // Then the error event carries the view's feature flags
+         auto errors = filter_events("error", events);
+         REQUIRE(errors.size() == 1);
+         RequireEventMatch(errors[0], DATADOG_RUM_EVENT_LITERAL(R"({
+            "type": "error",
+            "date": 1700000000005,
+            "ddtags": "service:mock-service,version:mock-application-version,env:mock-env,sdk_version:1.2.3",
+            "os": {
+              "name": "MockOS",
+              "version": "1.0.0",
+              "build": "12345",
+              "version_major": "1"
+            },
+            "device": {
+              "type": "desktop",
+              "name": "MockDevice",
+              "model": "MockModel",
+              "brand": "MockBrand",
+              "architecture": "x86_64",
+              "locale": "en-US",
+              "time_zone": "UTC"
+            },
+            "application": {
+              "id": "a991ca10-4004-4004-4004-beefbeefbeef"
+            },
+            "session": {
+              "id": "${__NONZERO_UUID__}",
+              "type": "user"
+            },
+            "view": {
+              "id": "${__NONZERO_UUID__}",
+              "url": "my-view",
+              "name": "My View"
+            },
+            "error": {
+              "message": "Something went wrong",
+              "type": "AssertionError",
+              "stack": "stack\ntrace",
+              "source": "source",
+              "category": "Exception"
+            },
+            "_dd": {
+              "format_version": 2
+            },
+            "feature_flags": {
+              "flag-a": "on"
+            }
+          })"));
+       }},
+
+      {"M include feature_flags in error event W resource is ended via "
+       "dd_rum_stop_resource_with_error",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we record a flag in a view, then a resource in that view fails
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         add_string_flag(rum, "flag-a", "on");
+         dd_rum_start_resource(
+             rum, "res1", DD_RUM_RESOURCE_METHOD_GET, "http://api/foo", NULL
+         );
+         dd_rum_stop_resource_with_error(
+             rum, "res1", "Timed out", "TimeoutError", NULL, true, 0, NULL
+         );
+       },
+       [](const nlohmann::json& events) {
+         // Then the resource's error event carries the view's feature flags
+         auto errors = filter_events("error", events);
+         REQUIRE(errors.size() == 1);
+         REQUIRE(errors[0]["feature_flags"] == nlohmann::json{{"flag-a", "on"}});
+       }},
 
       {"M not send action event W action remains active",
        [](dd_rum_config_t*) {

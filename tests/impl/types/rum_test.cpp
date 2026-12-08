@@ -288,6 +288,11 @@ TEST_CASE("RumViewEvent", "[unit][rum]") {
     ev.context.value.SetObjectProperty("coord", coord);
     ev.context.value.SetObjectProperty("service", Attribute::String("arbitrary-value"));
 
+    // Feature flag evaluations (RumViewEvent::feature_flags)
+    ev.feature_flags.value.InitObject(2);
+    ev.feature_flags.value.SetObjectProperty("flag-a", Attribute::String("on"));
+    ev.feature_flags.value.SetObjectProperty("flag-b", Attribute::String("variant-2"));
+
     RequireJsonObject(ev, DATADOG_RUM_EVENT_LITERAL(R"({
       "type": "view",
       "date": 1761829845132,
@@ -463,6 +468,10 @@ TEST_CASE("RumViewEvent", "[unit][rum]") {
         "foo": 100,
         "coord": {"x": 33.3, "y": -14.1},
         "service": "arbitrary-value"
+      },
+      "feature_flags": {
+        "flag-a": "on",
+        "flag-b": "variant-2"
       },
       "_dd": {
         "format_version": 2,
@@ -1230,6 +1239,11 @@ Last 8 instructions at CS:EIP:
     ev.context.value.SetObjectProperty("coord", coord);
     ev.context.value.SetObjectProperty("service", Attribute::String("arbitrary-value"));
 
+    // Feature flag evaluations (RumErrorEvent::feature_flags)
+    ev.feature_flags.value.InitObject(2);
+    ev.feature_flags.value.SetObjectProperty("flag-a", Attribute::String("on"));
+    ev.feature_flags.value.SetObjectProperty("flag-b", Attribute::String("variant-2"));
+
     RequireJsonObject(ev, DATADOG_RUM_EVENT_LITERAL(R"({
       "type": "error",
       "date": 1761829845132,
@@ -1357,6 +1371,10 @@ Last 8 instructions at CS:EIP:
         "foo": 100,
         "coord": {"x": 33.3, "y": -14.1},
         "service": "arbitrary-value"
+      },
+      "feature_flags": {
+        "flag-a": "on",
+        "flag-b": "variant-2"
       },
       "_dd": {
         "format_version": 2,

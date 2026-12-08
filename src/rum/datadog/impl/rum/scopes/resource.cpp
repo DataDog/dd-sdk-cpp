@@ -291,6 +291,12 @@ void RumResourceScope::SendErrorEvent(
     ev.context.value = context;
   }
 
+  // Report the feature flags evaluated in the parent view up to the time of the error
+  Attribute feature_flags = view.GetFeatureFlags();
+  if (feature_flags.GetObjectPropertyCount() > 0) {
+    ev.feature_flags.value = feature_flags;
+  }
+
   // Enrich event with OS and device properties from CoreContext
   RumEventEnrichment::PopulateCommonProperties(context_param, ev);
 

@@ -121,6 +121,16 @@ namespace datadog::impl {
  * `Rum::StopView`. These values are stored in `RumViewScope`, in `_view_attributes`.
  * An additional value, `_global_and_view_attributes`, stores the union of global and
  * view attributes, populated on an as-needed basis.
+ *
+ * == FEATURE FLAGS ==
+ *
+ * The application may record feature flag evaluations via
+ * `Rum::AddFeatureFlagEvaluation` and `Rum::AddFeatureFlagEvaluations`. The active view
+ * stores the latest value evaluated for each flag name in `_feature_flags`, and every
+ * evaluation triggers a view update so the new value is reported promptly. Feature
+ * flags are reported in the `feature_flags` property of 'view' and 'error' events
+ * produced by this view. They are scoped to the lifetime of the view: a new view starts
+ * with no feature flags, and evaluations recorded while no view is active are dropped.
  */
 class RumViewScope {
  public:
@@ -178,6 +188,9 @@ class RumViewScope {
   );
   ViewEventType HandleRemoveViewAttribute(
       const RumCommandParams& base, const RumRemoveViewAttributePayload& payload
+  );
+  ViewEventType HandleAddFeatureFlagEvaluations(
+      const RumCommandParams& base, const RumAddFeatureFlagEvaluationsPayload& payload
   );
   ViewEventType HandleAddAction(
       const RumCommandParams& base,
@@ -292,6 +305,12 @@ class RumViewScope {
    */
   Attribute _global_and_view_attributes;
 
+  /**
+   * Feature flags evaluated during the lifetime of this view, as an object mapping each
+   * flag name to the latest value it evaluated to.
+   */
+  Attribute _feature_flags;
+
   bool _is_active{true};                  // Whether this is currently the active view
   bool _has_processed_start_view{false};  // If true, any 'StartView' command will flag
                                           // this scope as inactive
@@ -320,6 +339,7 @@ class RumViewScope {
   std::string_view GetKey() const { return _key; }
   std::string_view GetName() const { return _name; }
   Attribute GetAttributes() const { return _view_attributes; }
+  Attribute GetFeatureFlags() const { return _feature_flags; }
   Timestamp GetStartedAt() const { return _started_at; }
 
   ScopeRef<const RumActionScope> GetActiveAction() const;

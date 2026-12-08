@@ -509,3 +509,117 @@ TEST_CASE_METHOD(ViewFixture, "RumViewScope long task messages", "[unit][rum]") 
     REQUIRE(deps.GetQueuedMessages().empty());
   }
 }
+
+TEST_CASE_METHOD(ViewFixture, "RumViewScope feature flags", "[unit][rum]") {
+  // Builds the object attribute carried by an AddFeatureFlagEvaluations command
+  auto make_flags =
+      [](std::initializer_list<std::pair<std::string_view, std::string_view>> entries) {
+        Attribute flags = Attribute::Object();
+        for (const auto& [name, value] : entries) {
+          flags.SetObjectProperty(name, Attribute::String(value));
+        }
+        return flags;
+      };
+
+  // Given an active view that has sent its initial view event
+  scope.Process(
+      RumCommand::StartView(GetBaseParams(), "my-view-key", "My View Name"),
+      GetTestContext(),
+      GetTestWriter()
+  );
+  REQUIRE(event_capture.Views().size() == 1);
+  REQUIRE(!event_capture.Views()[0].contains("feature_flags"));
+
+  SECTION("M send view update with feature flags W evaluations are added") {
+    // When we add evaluations for two flags in a single command
+    scope.Process(
+        RumCommand::AddFeatureFlagEvaluations(
+            GetBaseParams(), make_flags({{"flag-a", "on"}, {"flag-b", "variant-2"}})
+        ),
+        GetTestContext(),
+        GetTestWriter()
+    );
+
+    // Then a single view update is sent, carrying both flags
+    auto views = event_capture.Views();
+    REQUIRE(views.size() == 2);
+    REQUIRE(
+        views[1]["feature_flags"] ==
+        nlohmann::json{{"flag-a", "on"}, {"flag-b", "variant-2"}}
+    );
+  }
+
+  SECTION("M keep latest value per flag W the same flag is evaluated again") {
+    // When we add evaluations for two flags, then re-evaluate one of them
+    scope.Process(
+        RumCommand::AddFeatureFlagEvaluations(
+            GetBaseParams(), make_flags({{"flag-a", "on"}, {"flag-b", "variant-2"}})
+        ),
+        GetTestContext(),
+        GetTestWriter()
+    );
+    scope.Process(
+        RumCommand::AddFeatureFlagEvaluations(
+            GetBaseParams(), make_flags({{"flag-a", "off"}})
+        ),
+        GetTestContext(),
+        GetTestWriter()
+    );
+
+    // Then the latest view update has the new value for flag-a and retains flag-b
+    auto views = event_capture.Views();
+    REQUIRE(views.size() == 3);
+    REQUIRE(
+        views[2]["feature_flags"] ==
+        nlohmann::json{{"flag-a", "off"}, {"flag-b", "variant-2"}}
+    );
+  }
+
+  SECTION("M include feature flags in error events W error is added") {
+    // Given a view with a feature flag evaluation
+    scope.Process(
+        RumCommand::AddFeatureFlagEvaluations(
+            GetBaseParams(), make_flags({{"flag-a", "on"}})
+        ),
+        GetTestContext(),
+        GetTestWriter()
+    );
+
+    // When an error is added
+    scope.Process(
+        RumCommand::AddError(
+            GetBaseParams(), RumErrorSource::Custom, RumErrorDetails("Oh no")
+        ),
+        GetTestContext(),
+        GetTestWriter()
+    );
+
+    // Then the error event carries the view's feature flags
+    auto errors = event_capture.Errors();
+    REQUIRE(errors.size() == 1);
+    REQUIRE(errors[0]["feature_flags"] == nlohmann::json{{"flag-a", "on"}});
+  }
+
+  SECTION("M ignore evaluations W the view is inactive") {
+    // Given a view that has been stopped
+    scope.Process(
+        RumCommand::StopView(GetBaseParams(), "my-view-key"),
+        GetTestContext(),
+        GetTestWriter()
+    );
+    REQUIRE(event_capture.Views().size() == 2);
+
+    // When we add a feature flag evaluation
+    scope.Process(
+        RumCommand::AddFeatureFlagEvaluations(
+            GetBaseParams(), make_flags({{"flag-a", "on"}})
+        ),
+        GetTestContext(),
+        GetTestWriter()
+    );
+
+    // Then no further view event is sent, and the view records no feature flags
+    REQUIRE(event_capture.Views().size() == 2);
+    REQUIRE(scope.GetFeatureFlags().GetObjectPropertyCount() == 0);
+  }
+}

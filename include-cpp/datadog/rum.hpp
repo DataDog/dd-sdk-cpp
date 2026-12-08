@@ -207,6 +207,39 @@ inline constexpr std::string_view ErrorCustomFingerprintAttributeKey =
 }  // namespace RumAttributes
 
 /**
+ * A set of feature flag evaluations to pass to Rum::AddFeatureFlagEvaluations().
+ */
+class RumFeatureFlagEvaluations {
+  friend class Rum;
+
+ public:
+  /** Initializes an empty set of feature flag evaluations. */
+  DATADOG_API RumFeatureFlagEvaluations();
+  DATADOG_API ~RumFeatureFlagEvaluations();
+
+  // RumFeatureFlagEvaluations is copyable and movable
+  DATADOG_API RumFeatureFlagEvaluations(const RumFeatureFlagEvaluations&) noexcept;
+  DATADOG_API RumFeatureFlagEvaluations& operator=(
+      const RumFeatureFlagEvaluations&
+  ) noexcept;
+  DATADOG_API RumFeatureFlagEvaluations(RumFeatureFlagEvaluations&&) noexcept;
+  DATADOG_API RumFeatureFlagEvaluations& operator=(
+      RumFeatureFlagEvaluations&&
+  ) noexcept;
+
+  /**
+   * Sets the result of evaluating the feature flag `name`, replacing any previous
+   * value. `name` must be a non-empty string; otherwise, the entry is ignored.
+   */
+  DATADOG_API RumFeatureFlagEvaluations& Set(
+      std::string_view name, const Attribute& value
+  );
+
+ private:
+  Attribute _flags;
+};
+
+/**
  * Interface to the Datadog SDK's RUM feature.
  */
 class Rum {
@@ -293,6 +326,28 @@ class Rum {
    * same name, subsequent events will once again use the global attribute value.
    */
   DATADOG_API void RemoveViewAttribute(std::string_view name);
+
+  /**
+   * Adds the result of evaluating the feature flag `name` to the current view. `name`
+   * must be a non-empty string.
+   *
+   * Feature flag evaluations are local to the active view and are cleared when the view
+   * is stopped. To add more than one evaluation at the same time, consider using
+   * AddFeatureFlagEvaluations() instead.
+   */
+  DATADOG_API void AddFeatureFlagEvaluation(
+      std::string_view name, const Attribute& value
+  );
+
+  /**
+   * Adds the results of evaluating a set of feature flags to the current view.
+   *
+   * Feature flag evaluations are local to the active view and are cleared when the view
+   * is stopped.
+   */
+  DATADOG_API void AddFeatureFlagEvaluations(
+      const RumFeatureFlagEvaluations& evaluations
+  );
 
   /**
    * Stops any active RUM views that are identified with the given key.
