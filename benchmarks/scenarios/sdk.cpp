@@ -77,6 +77,20 @@ void Sdk::Stop() {
   _core->Stop();
 }
 
+void Sdk::Release() {
+  if (!_enabled) {
+    return;
+  }
+
+  // Release each object before the ones it was created from
+  _logger.reset();
+  _profiling.reset();
+  _crash_reporting.reset();
+  _rum.reset();
+  _logging.reset();
+  _core.reset();
+}
+
 void Sdk::FlushWork() {
   if (!_enabled) {
     return;

@@ -57,6 +57,13 @@ class Sdk {
   bool Start();
 
   void Stop();
+
+  /**
+   * Releases the logger, the features, and the Core. Sdk holds the only references to
+   * them, so this destroys them, and its cost can be measured along with Stop()'s.
+   */
+  void Release();
+
   void FlushWork();
 
   // Each of these calls the API of one feature. Calling one whose feature wasn't

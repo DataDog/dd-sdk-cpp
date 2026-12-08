@@ -17,7 +17,8 @@ namespace datadog::scenarios {
  *             for it to finish the work that starting queued.
  *   usage     Runs the workload, keeps running for `idle_ms` without calling the SDK,
  *             and waits for the SDK to store the data the workload produced.
- *   shutdown  Stops the SDK, which uploads every stored batch.
+ *   shutdown  Stops the SDK, which uploads every stored batch, then releases it, which
+ *             destroys the Core and its features.
  *
  * Phases are measured from cumulative process-wide readings taken between them, so
  * each phase's CPU time includes every thread. Every upload happens in the shutdown

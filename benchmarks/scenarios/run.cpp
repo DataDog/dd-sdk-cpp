@@ -75,8 +75,9 @@ bool RunScenario(const Scenario& scenario, ScenarioContext& ctx) {
                 " s limit after which it may upload; reduce idle_ms or the workload";
   }
 
-  // Shutdown
+  // Shutdown, including destroying the SDK, which an application also pays for
   ctx.metrics["stop_time"] = MeasureNs([&] { sdk.Stop(); });
+  sdk.Release();
   const auto after_shutdown = checkpoint(ctx);
 
   if (after_startup) {
