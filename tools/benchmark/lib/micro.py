@@ -72,7 +72,23 @@ def run_native(micro: str, filter_regex: Optional[str], extra_args: list[str], r
             results.add_failure('micro', '*', f'micro exited with status {process.returncode}')
             return
 
-        for entry in _read_benchmark_json(out_path):
+        # Google Benchmark exits with 0 even when nothing ran, e.g. when no benchmark
+        # matches the filter, leaving the output file empty
+        if os.path.getsize(out_path) == 0:
+            results.add_failure('micro', '*', 'micro ran no benchmarks (does the filter match any?)')
+            return
+        try:
+            entries = _read_benchmark_json(out_path)
+        except (OSError, json.JSONDecodeError) as e:
+            results.add_failure('micro', '*', f'micro produced an unreadable result: {e}')
+            return
+
+        # Every entry was an aggregate, e.g. with --benchmark_report_aggregates_only
+        if not entries:
+            results.add_failure('micro', '*', 'micro produced no iteration results')
+            return
+
+        for entry in entries:
             metrics = _parse_benchmark_entry(entry, results)
             if metrics is not None:
                 results.add_result('micro', entry['name'], metrics, iterations=int(entry['iterations']))
