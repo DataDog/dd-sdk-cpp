@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+# Unless explicitly stated otherwise all files in this repository are licensed under the
+# Apache License Version 2.0.
+#
+# This product includes software developed at Datadog (https://www.datadoghq.com/).
+# Copyright 2025-Present Datadog, Inc.
+"""
+benchmark
+Usage: python3 tools/benchmark/main.py <subcommand> [options]
+
+Runs dd-sdk-cpp's benchmarks from a build configured with -DDD_BUILD_BENCHMARKS=ON.
+Subcommands:
+
+  micro      Run the Google Benchmark microbenchmarks
+  scenarios  Run the scenario benchmarks, with and without the SDK, against a stub intake
+  run        Run micro and scenarios, into one results file
+
+Run any subcommand with --help for its options. See "Running benchmarks" in
+CONTRIBUTING.md.
+"""
+import argparse
+import datetime
+import os
+import sys
+from collections import defaultdict
+from typing import Optional
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from lib.build import Build, describe_environment, load_build  # noqa: E402
+from lib.metrics import format_value  # noqa: E402
+from lib.micro import run_native  # noqa: E402
+from lib.results import Results, save_results  # noqa: E402
+from lib.scenarios import list_scenarios, run_scenarios  # noqa: E402
+
+
+def _add_build_args(parser: argparse.ArgumentParser):
+    parser.add_argument('--build', default='build-bench', help='CMake build directory (default: build-bench)')
+    parser.add_argument('--config', help='configuration to use, for a multi-config build')
+    parser.add_argument('--branch', help='branch to tag results with (default: the branch checked out)')
+    parser.add_argument('--out', help='results file to write (default: <build>/benchmark-results/<subcommand>-<time>.json)')
+
+
+def _add_micro_args(parser: argparse.ArgumentParser):
+    parser.add_argument('--filter', help='run only the microbenchmarks matching this regex')
+
+
+def _add_scenario_args(parser: argparse.ArgumentParser):
+    parser.add_argument('--scenario', action='append', help='run only this scenario (repeatable; default: all)')
+    parser.add_argument('--param', action='append', default=[], metavar='SCENARIO.KEY=VALUE', help='override a scenario parameter (repeatable)')
+    parser.add_argument('--reps', type=int, default=5, help='runs of each scenario on each side (default: 5)')
+    parser.add_argument('--timeout', type=float, default=120.0, help='seconds before a run is killed (default: 120)')
+
+
+def _parse_params(params: list[str]) -> dict[str, list[str]]:
+    by_scenario: dict[str, list[str]] = defaultdict(list)
+    for param in params:
+        scenario, dot, assignment = param.partition('.')
+        if not dot or '=' not in assignment:
+            sys.exit(f'error: expected --param SCENARIO.KEY=VALUE, got {param!r}')
+        by_scenario[scenario].append(assignment)
+    return by_scenario
+
+
+def _run_micro(build: Build, args: argparse.Namespace, results: Results):
+    micro = build.binary('micro')
+    assert micro
+    run_native(micro, args.filter, args.micro_args, results)
+
+
+def _run_scenarios(build: Build, args: argparse.Namespace, results: Results):
+    binary = build.binary('scenarios')
+    assert binary
+    available = list_scenarios(binary)
+    scenarios = args.scenario or available
+    unknown = [s for s in scenarios if s not in available]
+    params = _parse_params(args.param)
+    unknown += [s for s in params if s not in available]
+    if unknown:
+        sys.exit(f'error: unknown scenario(s) {", ".join(unknown)}; available: {", ".join(available)}')
+    print(f'Running {len(scenarios)} scenario(s), {args.reps} rep(s) per side', flush=True)
+    run_scenarios(binary, scenarios, params, args.reps, args.timeout, results)
+
+
+def _print_summary(results: Results):
+    print()
+    for result in results.results:
+        run = f' [{result["run"]}]' if result.get('run') else ''
+        values = ', '.join(f'{m}={format_value(m, v)}' for m, v in sorted(result['metrics'].items()))
+        print(f'{result["suite"]}/{result["name"]}{run}: {values}')
+    for entry in results.overhead:
+        print(f'{entry["suite"]}/{entry["name"]} overhead (instrumented - baseline, 95% CI):')
+        for metric, o in entry['metrics'].items():
+            ci = ''
+            if o['ci_low'] is not None:
+                ci = f'  [{format_value(metric, o["ci_low"])}, {format_value(metric, o["ci_high"])}]'
+            print(f'  {metric}: {format_value(metric, o["delta"])}{ci}')
+    for failure in results.failures:
+        run = f' [{failure["run"]}]' if failure.get('run') else ''
+        print(f'FAILED {failure["suite"]}/{failure["name"]}{run}: {failure["error"]}')
+
+
+def _default_out(build_dir: str, subcommand: str) -> str:
+    stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
+    return os.path.join(build_dir, 'benchmark-results', f'{subcommand}-{stamp}.json')
+
+
+def _run_suites(args: argparse.Namespace) -> int:
+    build = load_build(args.build, args.config)
+    results = Results(env=describe_environment(build, args.branch))
+
+    if args.command in ('micro', 'run'):
+        _run_micro(build, args, results)
+    if args.command in ('scenarios', 'run'):
+        _run_scenarios(build, args, results)
+
+    out = args.out or _default_out(args.build, args.command)
+    save_results(results, out)
+    _print_summary(results)
+    print(f'\nWrote {out}')
+
+    # Every suite has run, and its failures are recorded; report them in the exit status
+    return 1 if results.failures else 0
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(prog='benchmark', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    subparsers = parser.add_subparsers(dest='command', required=True)
+
+    micro = subparsers.add_parser('micro', help='run the microbenchmarks')
+    _add_build_args(micro)
+    _add_micro_args(micro)
+    micro.add_argument('micro_args', nargs='*', metavar='-- GOOGLE_BENCHMARK_ARGS', help='extra arguments for the micro binary, after --')
+
+    scenarios = subparsers.add_parser('scenarios', help='run the scenario benchmarks')
+    _add_build_args(scenarios)
+    _add_scenario_args(scenarios)
+
+    run = subparsers.add_parser('run', help='run micro and scenarios')
+    _add_build_args(run)
+    _add_micro_args(run)
+    _add_scenario_args(run)
+
+    args = parser.parse_args(argv)
+    if args.command == 'run':
+        args.micro_args = []
+
+    try:
+        if args.command in ('micro', 'scenarios', 'run'):
+            return _run_suites(args)
+    except RuntimeError as e:
+        print(f'error: {e}', file=sys.stderr)
+        return 2
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())
