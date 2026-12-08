@@ -61,6 +61,14 @@ def is_gated(name: str, gated_metrics: set[str]) -> bool:
     return name in gated_metrics or split_metric(name)[1] in gated_metrics
 
 
+def datadog_metric_name(suite: str, metric: str) -> str:
+    """
+    Returns the name under which a metric is uploaded to Datadog. `metric` must not
+    include a phase (see upload.py).
+    """
+    return f'cpp.perf.{suite}.{metric}'
+
+
 def format_value(metric: str, value: float) -> str:
     metric = split_metric(metric)[1]
     unit = METRICS[metric].unit if metric in METRICS else ''

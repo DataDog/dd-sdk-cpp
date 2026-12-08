@@ -31,6 +31,10 @@ integration-test = ["mitmproxy"]
 # additional deps for visualization tool used to interactively examine results
 repl-profile = ["datadog-api-client", "streamlit", "pandas", "plotly"]
 
+# tools/benchmark: runs the benchmarks in benchmarks/ and compares their results;
+# requires datadog-api-client only to submit metrics to the relevant internal Datadog org
+benchmark = ["datadog-api-client"]
+
 # tools/validate-event-types: parses JSON literals from tests/ and ensures that they
 # conform to the rum-events-format schema; requires jsonschema and referencing for
 # validation; gitpython to clone rum-events-format repo
@@ -56,6 +60,7 @@ all = [
   "dd-sdk-cpp-tools[generate-windows-timezone-mapping]",
   "dd-sdk-cpp-tools[integration-test]",
   "dd-sdk-cpp-tools[repl-profile]",
+  "dd-sdk-cpp-tools[benchmark]",
   "dd-sdk-cpp-tools[validate-event-types]",
   "dd-sdk-cpp-tools[prepare-release]",
   "dd-sdk-cpp-tools[publish-release]",
