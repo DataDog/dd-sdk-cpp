@@ -106,6 +106,8 @@ python3 tools/benchmark/main.py run         # all of the above, into one file
 
 The `scenarios` subcommand alternates baseline and instrumented runs, 5 of each by default (`--reps`), and reports the median of each side and the difference between them, with a 95% confidence interval. `--scenario NAME` runs a single scenario, and `--param SCENARIO.KEY=VALUE` changes its workload, e.g. `--param logging.count=5000`; `build-bench/benchmarks/scenarios --list` lists the scenarios.
 
+On Linux, `--callgrind` counts instructions under [Callgrind](https://valgrind.org/docs/manual/cl-manual.html), on every thread, instead of measuring natively: per iteration for each microbenchmark, and per phase for each scenario run. Instruction counts vary far less between runs than timings do, which makes them suitable for detecting regressions. Valgrind distorts every other measurement, so a Callgrind run records only instruction counts, in a results file of its own, with `"mode": "callgrind"` in its `env`. Valgrind also slows the process down many times over, so each scenario runs a smaller workload with no idle period (its Callgrind defaults, which `--param` still overrides), and once on each side by default, since its counts barely vary. It requires `valgrind` on the `PATH`, and the Valgrind headers at build time.
+
 ### Developing benchmarks
 
 `benchmarks/` has two kinds of benchmark, which answer different questions:

@@ -5,7 +5,8 @@
 # Copyright 2025-Present Datadog, Inc.
 """
 Runs the scenario benchmarks, alternating baseline and instrumented runs, and summarizes the
-difference between them.
+difference between them. Runs either natively, for CPU time, memory, and thread counts,
+or under Callgrind, for the instructions that each phase of a run executes.
 """
 import json
 import os
@@ -13,13 +14,18 @@ import shutil
 import statistics
 import subprocess
 import tempfile
-from typing import Any
+from typing import Any, Optional
 
+from lib.callgrind import callgrind_command, read_dumps, require_valgrind
 from lib.results import Results
 from lib.stats import median_difference_ci
 from lib.stub_server import StubIntake
 
 RUNS = ('baseline', 'instrumented')
+
+# The phases of a run, in order, each of which the scenarios binary labels its
+# Callgrind dump with, as "phase=<name>" (see benchmarks/scenarios/run.hpp)
+PHASES = ('startup', 'usage', 'shutdown')
 
 
 def list_scenarios(binary: str) -> list[str]:
@@ -27,10 +33,33 @@ def list_scenarios(binary: str) -> list[str]:
     return [line.strip() for line in output.splitlines() if line.strip()]
 
 
-def _run_once(binary: str, scenario: str, run: str, params: list[str], endpoint: str, timeout: float) -> dict[str, Any]:
+def _instruction_metrics(out_dir: str) -> Optional[dict[str, float]]:
+    """
+    Returns each phase's instruction count, as `<phase>.instructions`, and their sum, as
+    `instructions`, from the Callgrind dumps in `out_dir`. Returns None unless there's
+    exactly one dump for each phase.
+    """
+    by_phase: dict[str, list[int]] = {}
+    for label, total in read_dumps(out_dir):
+        phase, equals, name = label.partition('=')
+        if phase == 'phase' and equals:
+            by_phase.setdefault(name, []).append(total)
+    if sorted(by_phase) != sorted(PHASES) or any(len(totals) != 1 for totals in by_phase.values()):
+        return None
+
+    metrics = {f'{phase}.instructions': float(by_phase[phase][0]) for phase in PHASES}
+    metrics['instructions'] = sum(metrics.values())
+    return metrics
+
+
+def _run_once(
+    binary: str, scenario: str, run: str, params: list[str], endpoint: str, timeout: float, callgrind: bool
+) -> dict[str, Any]:
     """
     Runs one scenario once, with a fresh storage directory that's deleted afterwards.
-    Returns the binary's result, with an `error` if the run failed.
+    Returns the binary's result, with an `error` if the run failed. Under Callgrind, the
+    scenario uses its smaller Callgrind defaults, and the result's metrics are replaced
+    with its instruction counts: Valgrind distorts every other measurement.
     """
     tmp = tempfile.mkdtemp(prefix='dd-benchmark-scenario-')
     try:
@@ -38,6 +67,8 @@ def _run_once(binary: str, scenario: str, run: str, params: list[str], endpoint:
         os.makedirs(storage)
         out_path = os.path.join(tmp, 'result.json')
         cmd = [binary, '--scenario', scenario, '--endpoint', endpoint, '--storage', storage, '--out', out_path]
+        if callgrind:
+            cmd = callgrind_command(tmp) + cmd + ['--callgrind']
         if run == 'baseline':
             cmd.append('--baseline')
         for param in params:
@@ -54,6 +85,14 @@ def _run_once(binary: str, scenario: str, run: str, params: list[str], endpoint:
             result = json.load(f)
         if process.returncode != 0 and 'error' not in result:
             result['error'] = f'exited with status {process.returncode}'
+        if callgrind and 'error' not in result:
+            metrics = _instruction_metrics(tmp)
+
+            # Without a dump for every phase, the run's instructions can't be attributed
+            if metrics is None:
+                result['error'] = 'expected one Callgrind dump for each phase (was scenarios built with the Valgrind headers available?)'
+            else:
+                result['metrics'] = metrics
         return result
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -65,14 +104,20 @@ def run_scenarios(
     params: dict[str, list[str]],
     reps: int,
     timeout: float,
+    callgrind: bool,
     results: Results,
 ):
     """
-    Runs each scenario `reps` times on each side. Runs alternate in ABBA order (baseline
-    then instrumented, then instrumented then baseline, ...), so that drift over the
-    session, such as the machine warming up, affects both sides equally. Every run gets
-    the same parameters, and the same stub intake serves the whole session.
+    Runs each scenario `reps` times on each side, natively or under Callgrind. Runs
+    alternate in ABBA order (baseline then instrumented, then instrumented then
+    baseline, ...), so that drift over the session, such as the machine warming up,
+    affects both sides equally. Every run gets the same parameters, and the same stub
+    intake serves the whole session. Runs happen one at a time, even under Callgrind,
+    since a run that competed for the CPU would take longer, and could exceed the
+    scenarios binary's limit on the duration of the usage phase.
     """
+    if callgrind:
+        require_valgrind()
     with StubIntake() as intake:
         for scenario in scenarios:
             samples: dict[str, dict[str, list[float]]] = {run: {} for run in RUNS}
@@ -82,7 +127,7 @@ def run_scenarios(
             for rep in range(reps):
                 order = RUNS if rep % 2 == 0 else tuple(reversed(RUNS))
                 for run in order:
-                    result = _run_once(binary, scenario, run, params.get(scenario, []), intake.url, timeout)
+                    result = _run_once(binary, scenario, run, params.get(scenario, []), intake.url, timeout, callgrind)
                     if 'error' in result:
                         results.add_failure('scenario', scenario, result['error'], run=run)
                         failed = True

@@ -10,7 +10,7 @@
 //   <binary> --list
 //     Prints the name of each scenario, one per line.
 //
-//   <binary> --scenario NAME [--baseline] [--param KEY=VALUE ...]
+//   <binary> --scenario NAME [--baseline] [--callgrind] [--param KEY=VALUE ...]
 //             --endpoint URL --storage DIR --out FILE
 //     Runs one scenario and writes its result to FILE as JSON:
 //
@@ -23,6 +23,11 @@
 //     named `phase.metric` is the amount used during one phase of the run (see
 //     scenarios/run.hpp). `error` is present only if the run failed. Durations are in
 //     nanoseconds, sizes in bytes. Arguments are interpreted as UTF-8.
+//
+//     With --callgrind, the scenario uses its smaller defaults for running under
+//     Callgrind (see Scenario::callgrind_params), which --param values still override.
+//     Run under Callgrind, the binary also writes a profile dump per phase (see
+//     scenarios/run.hpp), with or without --callgrind.
 //
 // Exits with 0 on success, 1 if the scenario failed (FILE is still written), and 2 if
 // the arguments are invalid.
@@ -63,12 +68,14 @@ static const int EXIT_USAGE = 2;
 
 static const char* const USAGE =
     "usage: scenarios --list\n"
-    "       scenarios --scenario NAME [--baseline] [--param KEY=VALUE ...]\n"
+    "       scenarios --scenario NAME [--baseline] [--callgrind]\n"
+    "                 [--param KEY=VALUE ...]\n"
     "                 --endpoint URL --storage DIR --out FILE\n";
 
 struct Args {
   bool list = false;
   bool baseline = false;
+  bool callgrind = false;
   std::string scenario;
   std::map<std::string, std::string> params;
   std::string endpoint;
@@ -159,6 +166,10 @@ static int parse_args(const std::vector<std::string>& argv, Args& args) {
       args.baseline = true;
       continue;
     }
+    if (arg == "--callgrind") {
+      args.callgrind = true;
+      continue;
+    }
 
     // Every other option takes a value
     if (i + 1 >= argc) {
@@ -198,17 +209,37 @@ static int parse_args(const std::vector<std::string>& argv, Args& args) {
 
 /**
  * Combines the scenario's defaults, and those of COMMON_PARAMS, with the parameters
- * given on the command line, into `out_params`. On success, returns 0. On failure (an
- * unknown parameter or a value that isn't an integer), prints the problem and returns
- * EXIT_USAGE.
+ * given on the command line, into `out_params`. If `callgrind` is true, the defaults
+ * for running under Callgrind (COMMON_CALLGRIND_PARAMS and the scenario's
+ * `callgrind_params`) replace the usual ones first. On success, returns 0. On failure
+ * (an unknown parameter or a value that isn't an integer), prints the problem and
+ * returns EXIT_USAGE.
  */
 static int resolve_params(
     const Scenario& scenario,
+    bool callgrind,
     const std::map<std::string, std::string>& overrides,
     std::map<std::string, int64_t>& out_params
 ) {
   out_params = scenario.default_params;
   out_params.insert(COMMON_PARAMS.begin(), COMMON_PARAMS.end());
+  if (callgrind) {
+    for (const auto* callgrind_params :
+         {&COMMON_CALLGRIND_PARAMS, &scenario.callgrind_params}) {
+      for (const auto& [name, value] : *callgrind_params) {
+        // A Callgrind default for a parameter that the scenario doesn't have would
+        // never be read
+        const auto it = out_params.find(name);
+        if (it == out_params.end()) {
+          return usage_error(
+              "scenario '" + std::string(scenario.name) +
+              "' has a Callgrind default for unknown parameter '" + name + "'"
+          );
+        }
+        it->second = value;
+      }
+    }
+  }
   for (const auto& [name, text] : overrides) {
     // Reject parameters the scenario doesn't use, so that a typo doesn't silently run
     // the default workload
@@ -329,7 +360,8 @@ int main(int argc, char** argv) {
   ctx.baseline = args.baseline;
   ctx.endpoint = args.endpoint;
   ctx.storage_path = args.storage_path;
-  if (const int result = resolve_params(*scenario, args.params, ctx.params);
+  if (const int result =
+          resolve_params(*scenario, args.callgrind, args.params, ctx.params);
       result != 0) {
     return result;
   }

@@ -11,6 +11,7 @@
 #include <string>
 #include <thread>
 
+#include "scenarios/callgrind.hpp"
 #include "scenarios/process_stats.hpp"
 #include "scenarios/sdk.hpp"
 
@@ -25,10 +26,17 @@ static const auto MAX_USAGE_DURATION = std::chrono::seconds(9);
 
 /**
  * Reads the process's resource usage at the end of a phase. Every reading that phases
- * are measured from goes through here. If the reading fails, records the failure in
- * `ctx` (keeping an earlier error, if any) and returns std::nullopt.
+ * are measured from goes through here. Under Callgrind, also writes the instructions
+ * counted during the phase to a dump labeled `phase_label` ("phase=<name>"). If the
+ * reading fails, records the failure in `ctx` (keeping an earlier error, if any) and
+ * returns std::nullopt.
  */
-static std::optional<ProcessStats> checkpoint(ScenarioContext& ctx) {
+static std::optional<ProcessStats> checkpoint(
+    ScenarioContext& ctx, const char* phase_label
+) {
+  // Dump first, so that reading the process's usage is counted in the next phase, in
+  // the same way in every run
+  DumpCallgrindStats(phase_label);
   auto stats = ReadProcessStats();
   if (!stats && ctx.error.empty()) {
     ctx.error = "unable to read process resource usage";
@@ -54,14 +62,14 @@ bool RunScenario(const Scenario& scenario, ScenarioContext& ctx) {
   }
 
   sdk.FlushWork();
-  const auto after_startup = checkpoint(ctx);
+  const auto after_startup = checkpoint(ctx, "phase=startup");
 
   // Usage
   scenario.workload(sdk, ctx);
   std::this_thread::sleep_for(std::chrono::milliseconds(ctx.params.at("idle_ms")));
   sdk.FlushWork();
   const auto usage_ended = std::chrono::steady_clock::now();
-  const auto after_usage = checkpoint(ctx);
+  const auto after_usage = checkpoint(ctx, "phase=usage");
 
   // The SDK may have run an upload cycle during the usage phase, so its measurements
   // could include uploads; stop the SDK as usual, but fail the run
@@ -77,7 +85,7 @@ bool RunScenario(const Scenario& scenario, ScenarioContext& ctx) {
 
   // Shutdown
   ctx.metrics["stop_time"] = MeasureNs([&] { sdk.Stop(); });
-  const auto after_shutdown = checkpoint(ctx);
+  const auto after_shutdown = checkpoint(ctx, "phase=shutdown");
 
   if (after_startup) {
     ctx.metrics["startup.cpu_time"] = after_startup->cpu_time_ns;

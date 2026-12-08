@@ -4,15 +4,18 @@
 # This product includes software developed at Datadog (https://www.datadoghq.com/).
 # Copyright 2025-Present Datadog, Inc.
 """
-Runs the Google Benchmark microbenchmarks in the `micro` binary, for timings and
-allocation counts.
+Runs the Google Benchmark microbenchmarks in the `micro` binary, either natively, for
+timings and allocation counts, or under Callgrind, for instruction counts.
 """
+import concurrent.futures
 import json
 import os
+import re
 import subprocess
 import tempfile
 from typing import Any, Optional
 
+from lib.callgrind import callgrind_command, read_dumps, require_valgrind
 from lib.results import Results
 
 # Google Benchmark measures allocations in a run of its own, of this many iterations, or
@@ -76,3 +79,73 @@ def run_native(micro: str, filter_regex: Optional[str], extra_args: list[str], r
             metrics = _parse_benchmark_entry(entry, results)
             if metrics is not None:
                 results.add_result('micro', entry['name'], metrics, iterations=int(entry['iterations']))
+
+
+def list_benchmarks(micro: str, filter_regex: Optional[str]) -> list[str]:
+    cmd = [micro, '--benchmark_list_tests']
+    if filter_regex:
+        cmd.append(f'--benchmark_filter={filter_regex}')
+    output = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    return [line.strip() for line in output.splitlines() if line.strip()]
+
+
+# CallgrindProfilerManager labels each benchmark's dump "<name> iterations=<n>"
+_MICRO_DUMP_LABEL = re.compile(r'^(?P<name>.+?) iterations=(?P<iterations>\d+)$')
+
+
+def _run_one_under_callgrind(micro: str, name: str, iterations: int) -> tuple[Optional[dict[str, float]], Results]:
+    """
+    Runs one benchmark, alone in its process, under Callgrind. Returns its instruction
+    count per iteration (or None) and a Results holding any failures. Valgrind distorts
+    timings and memory use, and allocation counts duplicate the native run's, so
+    instructions are the only metric recorded.
+    """
+    results = Results(env={})
+    with tempfile.TemporaryDirectory(prefix='dd-benchmark-callgrind-') as tmp:
+        out_path = os.path.join(tmp, 'micro.json')
+        cmd = [
+            *callgrind_command(tmp), '--instr-atstart=no',
+            micro,
+            f'--benchmark_filter=^{re.escape(name)}$',
+            f'--benchmark_min_time={iterations}x',
+            f'--benchmark_out={out_path}', '--benchmark_out_format=json',
+        ]
+        process = subprocess.run(cmd, capture_output=True, text=True)
+        if process.returncode != 0 or not os.path.isfile(out_path):
+            stderr_tail = '\n'.join(process.stderr.splitlines()[-20:])
+            results.add_failure('micro', name, f'exited with status {process.returncode} under Callgrind:\n{stderr_tail}')
+            return None, results
+
+        entries = _read_benchmark_json(out_path)
+        if len(entries) != 1:
+            results.add_failure('micro', name, f'expected one result under Callgrind, got {len(entries)}')
+            return None, results
+        if entries[0].get('error_occurred'):
+            results.add_failure('micro', name, entries[0].get('error_message') or 'benchmark reported an error')
+            return None, results
+
+        dumps = [(match, total) for label, total in read_dumps(tmp) if (match := _MICRO_DUMP_LABEL.match(label))]
+        if len(dumps) != 1:
+            results.add_failure('micro', name, f'expected one labelled Callgrind dump, found {len(dumps)} (was micro built with the Valgrind headers available?)')
+            return None, results
+        match, instructions = dumps[0]
+        return {'instructions': instructions / int(match['iterations'])}, results
+
+
+def run_callgrind(micro: str, filter_regex: Optional[str], iterations: int, jobs: int, results: Results):
+    """
+    Runs each benchmark in its own process under Callgrind, `jobs` at a time, for a fixed
+    `iterations` count. A process per benchmark isolates failures, and keeps one
+    benchmark's allocator state from affecting another's counts.
+    """
+    require_valgrind()
+    names = list_benchmarks(micro, filter_regex)
+    print(f'Running {len(names)} microbenchmark(s) under Callgrind, {jobs} at a time', flush=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        futures = {name: pool.submit(_run_one_under_callgrind, micro, name, iterations) for name in names}
+        for name in names:
+            metrics, partial = futures[name].result()
+            results.merge(partial)
+            if metrics is not None:
+                results.add_result('micro', name, metrics, iterations=iterations)
+            print(f'  {name}: {"done" if metrics is not None else "FAILED"}', flush=True)

@@ -44,6 +44,11 @@ namespace datadog::scenarios {
  *       How long creating the SDK (including registering features), Start(), and
  *       Stop() each block the caller.
  *
+ * Under Callgrind, also writes the instructions that each phase executes, on every
+ * thread, to a dump labeled "phase=startup", "phase=usage", or "phase=shutdown" (see
+ * callgrind.hpp). The startup phase's count starts with the process, as its CPU time
+ * does.
+ *
  * A baseline run executes the same code, while Sdk skips every SDK call. On success,
  * returns true. On failure, sets `ctx.error`, stops the SDK if it started, and returns
  * false.

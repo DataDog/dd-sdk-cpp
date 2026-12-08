@@ -137,26 +137,35 @@ const std::vector<Scenario>& AllScenarios() {
     return params;
   }();
 
+  // Under Callgrind, a session has fewer views, each with the same events as usual
+  static const std::map<std::string, int64_t> rum_session_callgrind_params{
+      {"views", 2}
+  };
+
   static const std::vector<Scenario> scenarios{
       {"logging",
        "Log messages as fast as possible",
        {Feature::Logging},
        {{"count", 1000}},
+       {{"count", 100}},
        &logging_workload},
       {"rum",
        "Record one RUM session of views, actions, resources, and errors",
        {Feature::Rum},
        rum_session_params,
+       rum_session_callgrind_params,
        &rum_workload},
       {"crash_reporting",
        "Run with crash reporting installed",
        {Feature::CrashReporting},
+       {},
        {},
        &no_workload},
 #if WITH_BENCHMARK_PROFILER
       {"profiling",
        "Run with profiling enabled",
        {Feature::Profiling},
+       {},
        {},
        &no_workload},
 #endif
@@ -165,6 +174,7 @@ const std::vector<Scenario>& AllScenarios() {
        "set of features",
        typical_features(),
        typical_params,
+       rum_session_callgrind_params,
        &typical_workload},
   };
   return scenarios;

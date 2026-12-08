@@ -8,7 +8,7 @@ The results file that every tools/benchmark subcommand writes:
 
     {
       "format": 1,
-      "env": {"platform": "linux", "arch": "x86_64", ...},
+      "env": {"mode": "native", "platform": "linux", "arch": "x86_64", ...},
       "results": [
         {"suite": "micro", "name": "Core.StartStop", "run": null,
          "metrics": {"real_time": 351000.0, "allocs": 52.0, ...}},
@@ -24,7 +24,9 @@ The results file that every tools/benchmark subcommand writes:
       "failures": [{"suite": "scenario", "name": "logging", "run": "baseline", "error": "..."}]
     }
 
-`run` is "baseline" or "instrumented" for scenarios, and null for other suites. A
+`env.mode` is "native", or "callgrind" when the benchmarks ran under Callgrind, in which
+case results hold only instruction counts. `run` is "baseline" or "instrumented" for
+scenarios, and null for other suites. A
 scenario's `metrics` hold the median of its `samples`. Durations are in nanoseconds and
 sizes in bytes.
 """
