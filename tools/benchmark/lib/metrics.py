@@ -21,13 +21,18 @@ class MetricInfo:
     unit: str
     description: str
 
+    # Whether the metric is stable enough across runs on the same machine to gate on by
+    # default: instruction and allocation counts, but not timings or other
+    # measurements that depend on scheduling
+    deterministic: bool = False
+
 
 METRICS: dict[str, MetricInfo] = {
     # micro
     'real_time': MetricInfo('ns', 'Wall time per iteration'),
-    'instructions': MetricInfo('count', 'Instructions executed on every thread, counted by Callgrind; per iteration for micro, per process or phase for scenarios'),
-    'allocs': MetricInfo('count', 'operator new calls per iteration, on every thread'),
-    'allocated_bytes': MetricInfo('bytes', 'Bytes requested from operator new per iteration'),
+    'instructions': MetricInfo('count', 'Instructions executed on every thread, counted by Callgrind; per iteration for micro, per process or phase for scenarios', True),
+    'allocs': MetricInfo('count', 'operator new calls per iteration, on every thread', True),
+    'allocated_bytes': MetricInfo('bytes', 'Bytes requested from operator new per iteration', True),
     'peak_heap': MetricInfo('bytes', 'Peak bytes allocated through operator new and not yet freed'),
     # scenario
     'wall_time': MetricInfo('ns', 'Wall time of the whole scenario'),
@@ -47,6 +52,13 @@ def split_metric(name: str) -> tuple[Optional[str], str]:
     """Splits a metric name into its phase (or None) and the metric itself."""
     phase, dot, metric = name.partition('.')
     return (phase, metric) if dot else (None, name)
+
+DEFAULT_GATED_METRICS = sorted(name for name, info in METRICS.items() if info.deterministic)
+
+
+def is_gated(name: str, gated_metrics: set[str]) -> bool:
+    """Returns true if `name`, with or without a phase, is one of `gated_metrics`."""
+    return name in gated_metrics or split_metric(name)[1] in gated_metrics
 
 
 def format_value(metric: str, value: float) -> str:
