@@ -36,8 +36,12 @@ class Change:
     def relative(self) -> Optional[float]:
         if self.base is None or self.head is None:
             return None
+        # A change from 0 is infinitely large, in the direction of the change: scenario
+        # overhead can be negative, so a head below 0 is a decrease
         if self.base == 0:
-            return 0.0 if self.head == 0 else float('inf')
+            if self.head == 0:
+                return 0.0
+            return float('inf') if self.head > 0 else float('-inf')
         return (self.head - self.base) / abs(self.base)
 
 
