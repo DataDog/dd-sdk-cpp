@@ -82,7 +82,7 @@ ctest --test-dir build
 
 ### Running benchmarks
 
-The benchmarks measure what the SDK and each of its features cost an application. They only give meaningful results in an optimized build of a static SDK, with every feature and without sanitizers, asserts, or coverage, so they use a build directory of their own, configured with `DD_BUILD_BENCHMARKS` (which can't be combined with `DD_DEVELOPMENT` or `DD_BUILD_SHARED`):
+The benchmarks measure what the SDK and each of its features cost an application. They only give meaningful results in an optimized build of a static SDK, with every feature and without sanitizers, asserts, coverage, or link-time optimization, so they use a build directory of their own, configured with `DD_BUILD_BENCHMARKS` (which can't be combined with `DD_DEVELOPMENT` or `DD_BUILD_SHARED`):
 
 ```
 cmake -DCMAKE_BUILD_TYPE=Release -DDD_BUILD_BENCHMARKS=ON -S . -B build-bench
