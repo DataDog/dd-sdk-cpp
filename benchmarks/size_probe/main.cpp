@@ -12,6 +12,13 @@
 // that the features it uses need. Only the stripped sizes of the executables matter;
 // none is meant to be run.
 
+// The size probes are only meaningful in an optimized build. The top-level
+// CMakeLists.txt rejects other build types at configure time; this catches a
+// multi-config generator building an unoptimized config.
+#ifdef WITH_DATADOG_BENCHMARKS_UNOPTIMIZED
+#error "Size probes must be built in the Release or RelWithDebInfo configuration"
+#endif
+
 #if WITH_SIZE_PROBE_CORE
 #include "datadog/core.hpp"
 #endif
