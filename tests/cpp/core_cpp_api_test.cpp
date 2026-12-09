@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 #include <string>
+#include <vector>
 
 #include "datadog/core.hpp"
 #include "datadog/logging.hpp"
@@ -40,6 +41,75 @@ TEST_CASE("Core null safety", "[unit][core][cpp-api]") {
     core->AddUserExtraInfo(Attribute::Object(0));
     core->ClearUserInfo();
     core->Stop();
+  }
+}
+
+TEST_CASE("CoreConfig SetFirstPartyHosts", "[unit][core][tracing][cpp-api]") {
+  auto config = MOCK_CORE_CONFIG;
+  const std::vector<FirstPartyHost> entries{
+      {"example.com", TracingHeaderTypes::B3},
+      {"example.org", TracingHeaderTypes::Default}
+  };
+  FirstPartyHosts fph(entries);
+
+  // Make sure the FPHs are identical but internally all the data is independent copies
+  auto check_copy = [](const FirstPartyHosts& input, const FirstPartyHosts& copy) {
+    REQUIRE(&copy != &input);
+    const auto& input_entries = CoreTestHarness::GetFirstPartyHostEntries(input);
+    const auto& copied_entries = CoreTestHarness::GetFirstPartyHostEntries(copy);
+
+    REQUIRE(copied_entries.size() == input_entries.size());
+
+    // data() may or may be not be null if the array is empty, so it only makes sense to
+    // compare if not empty
+    if (copied_entries.size() != 0) {
+      REQUIRE(copied_entries.data() != input_entries.data());
+    }
+
+    for (size_t i = 0; i < input_entries.size(); ++i) {
+      REQUIRE(copied_entries[i].host == input_entries[i].host);
+      REQUIRE(copied_entries[i].header_types == input_entries[i].header_types);
+      REQUIRE(
+          static_cast<const void*>(copied_entries[i].host.data()) !=
+          static_cast<const void*>(input_entries[i].host.data())
+      );
+    }
+  };
+
+  SECTION("M leave hosts unset W setter is not called") {
+    REQUIRE_FALSE(CoreTestHarness::GetFirstPartyHosts(config).has_value());
+  }
+
+  SECTION("M store hosts and header types W setter is called") {
+    REQUIRE(&config.SetFirstPartyHosts(fph) == &config);
+    const auto& confg_fph_optional = CoreTestHarness::GetFirstPartyHosts(config);
+    REQUIRE(confg_fph_optional.has_value());
+    check_copy(*confg_fph_optional, fph);
+  }
+
+  SECTION("M replace the entries W hosts are set multiple times") {
+    const std::vector<FirstPartyHost> new_entries{
+        {"test.com", TracingHeaderTypes::B3multi}
+    };
+
+    FirstPartyHosts new_fph(new_entries);
+
+    config.SetFirstPartyHosts(fph);
+    config.SetFirstPartyHosts(new_fph);
+
+    const auto& confg_fph_optional = CoreTestHarness::GetFirstPartyHosts(config);
+    REQUIRE(confg_fph_optional.has_value());
+    check_copy(*confg_fph_optional, new_fph);
+  }
+
+  SECTION("M clear the entries W hosts are explicitly empty") {
+    const FirstPartyHosts empty_hosts(std::vector<FirstPartyHost>{});
+    config.SetFirstPartyHosts(fph);
+    REQUIRE(&config.SetFirstPartyHosts(empty_hosts) == &config);
+
+    const auto& config_fph_optional = CoreTestHarness::GetFirstPartyHosts(config);
+    REQUIRE(config_fph_optional.has_value());
+    check_copy(empty_hosts, *config_fph_optional);
   }
 }
 

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <thread>
@@ -58,6 +59,94 @@ TEST_CASE("dd_core null safety", "[unit][core][c-api]") {
     dd_core_set_tracking_consent(nullptr, DD_TRACKING_CONSENT_GRANTED);
     REQUIRE(dd_core_start(nullptr) == false);
     dd_core_stop(nullptr);
+  }
+}
+
+TEST_CASE("dd_core_config first-party hosts", "[unit][core][tracing][c-api]") {
+  std::unique_ptr<dd_core_config_t, decltype(&dd_core_config_destroy)> config(
+      dd_core_config_create("token", "service", "env"), dd_core_config_destroy
+  );
+  REQUIRE(config);
+  const dd_first_party_host_t entries[] = {
+      {"example.com", DD_TRACING_HEADER_TYPES_B3},
+      {"example.org", DD_TRACING_HEADER_TYPES_DEFAULT}
+  };
+  const dd_first_party_hosts_t hosts{entries, 2};
+  auto check_copy = [](const dd_first_party_hosts_t& input,
+                       const FirstPartyHosts& copy) {
+    const auto& copied_entries = CoreTestHarness::GetFirstPartyHostEntries(copy);
+
+    REQUIRE(copied_entries.size() == input.count);
+
+    if (copied_entries.size() != 0) {
+      REQUIRE(
+          static_cast<const void*>(copied_entries.data()) !=
+          static_cast<const void*>(input.entries)
+      );
+    }
+
+    for (size_t i = 0; i < input.count; ++i) {
+      REQUIRE(copied_entries[i].host == input.entries[i].host);
+      REQUIRE(
+          static_cast<dd_tracing_header_types_t>(copied_entries[i].header_types) ==
+          input.entries[i].header_types
+      );
+      REQUIRE(
+          static_cast<const void*>(copied_entries[i].host.data()) !=
+          static_cast<const void*>(input.entries[i].host)
+      );
+    }
+  };
+
+  SECTION("M leave hosts unset W setter is not called") {
+    REQUIRE_FALSE(CoreTestHarness::GetFirstPartyHosts(config->config).has_value());
+  }
+
+  SECTION("M store hosts and header types W setter is called") {
+    dd_core_config_set_first_party_hosts(config.get(), &hosts);
+    const auto& config_fph_optional =
+        CoreTestHarness::GetFirstPartyHosts(config->config);
+    REQUIRE(config_fph_optional.has_value());
+    check_copy(hosts, *config_fph_optional);
+  }
+
+  SECTION("M replace the entries W hosts are set multiple times") {
+    const dd_first_party_host_t new_entries[] = {
+        {"test.com", DD_TRACING_HEADER_TYPES_B3_MULTI}
+    };
+    const dd_first_party_hosts_t new_hosts{new_entries, 1};
+
+    dd_core_config_set_first_party_hosts(config.get(), &hosts);
+    dd_core_config_set_first_party_hosts(config.get(), &new_hosts);
+
+    const auto& config_fph_optional =
+        CoreTestHarness::GetFirstPartyHosts(config->config);
+    REQUIRE(config_fph_optional.has_value());
+    check_copy(new_hosts, *config_fph_optional);
+  }
+
+  SECTION("M clear the entries W hosts are explicitly empty") {
+    const dd_first_party_hosts_t empty_host_lists[] = {{nullptr, 0}, {entries, 0}};
+    for (const auto& empty_hosts : empty_host_lists) {
+      CAPTURE(empty_hosts.entries == nullptr);
+      dd_core_config_set_first_party_hosts(config.get(), &hosts);
+      dd_core_config_set_first_party_hosts(config.get(), &empty_hosts);
+
+      const auto& config_fph_optional =
+          CoreTestHarness::GetFirstPartyHosts(config->config);
+      REQUIRE(config_fph_optional.has_value());
+      check_copy(empty_hosts, *config_fph_optional);
+    }
+  }
+
+  SECTION("M clear the entries W hosts pointer is null") {
+    dd_core_config_set_first_party_hosts(config.get(), &hosts);
+    dd_core_config_set_first_party_hosts(config.get(), nullptr);
+
+    const auto& config_fph_optional =
+        CoreTestHarness::GetFirstPartyHosts(config->config);
+    REQUIRE(config_fph_optional.has_value());
+    REQUIRE(CoreTestHarness::GetFirstPartyHostEntries(*config_fph_optional).empty());
   }
 }
 
@@ -591,6 +680,9 @@ TEST_CASE("dd_core_config null safety", "[unit][core][c-api]") {
     dd_core_config_set_env(nullptr, "env");
     dd_core_config_set_version(nullptr, "1.0.0");
     dd_core_config_set_variant(nullptr, "variant");
+    const dd_first_party_hosts_t hosts{nullptr, 0};
+    dd_core_config_set_first_party_hosts(nullptr, &hosts);
+    dd_core_config_set_first_party_hosts(nullptr, nullptr);
     dd_core_config_set_batch_size(nullptr, DD_BATCH_SIZE_SMALL);
     dd_core_config_set_upload_frequency(nullptr, DD_UPLOAD_FREQUENCY_FREQUENT);
     dd_core_config_set_batch_processing_level(nullptr, DD_BATCH_PROCESSING_LEVEL_LOW);
