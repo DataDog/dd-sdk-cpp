@@ -14,7 +14,8 @@ stages:
   # suite for each configuration. Jobs named 'test-*' are the primary exhaustive quality
   # gate for any given platform/configuration, running both unit and integration tests.
   # Jobs named 'compat-*' only run unit tests and are intended to validate compatibility
-  # across compilers and with different build options.
+  # across compilers and with different build options. Job 'benchmark-linux' runs the
+  # benchmarks, and uploads their results to Datadog from `develop`.
   - test
 
   # Stage 'package' generates release artifacts for the toolchains/configurations that
@@ -64,7 +65,7 @@ variables:
   # Our Linux toolchain images are tagged with this version, e.g.
   # 'ci/dd-sdk-cpp:clang15-v2': bump and trigger the job to rebuild
   TOOLCHAIN_IMAGE_PATH: ci/dd-sdk-cpp
-  LINUX_TOOLCHAIN_IMAGE_VERSION: v15
+  LINUX_TOOLCHAIN_IMAGE_VERSION: v16
 
   # The Windows (MSVC) toolchain image is built separately: since Windows images tend to
   # be large, they are also tagged '<toolchain>-latest' on push, and then the AMI build
@@ -86,6 +87,7 @@ include:
   - local: ci/build-toolchain-images.yml
   - local: ci/check.yml
   - local: ci/test-linux.yml
+  - local: ci/benchmark-linux.yml
   - local: ci/test-macos.yml
   - local: ci/test-windows.yml
   - local: ci/package.yml
