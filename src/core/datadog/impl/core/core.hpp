@@ -8,12 +8,15 @@
 
 #include <atomic>
 #include <cinttypes>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#include "datadog/network_instrumentation.hpp"
 
 #include "datadog/impl/core/block.hpp"
 #include "datadog/impl/core/context.hpp"
@@ -25,6 +28,8 @@
 #include "datadog/impl/core/storage/sdk.hpp"
 #include "datadog/impl/core/storage_queue.hpp"
 #include "datadog/impl/core/storage_write.hpp"
+#include "datadog/impl/core/tracing/span_id_generator.hpp"
+#include "datadog/impl/core/tracing/trace_id_generator.hpp"
 #include "datadog/impl/core/types.hpp"
 #include "datadog/impl/core/upload_scheduler.hpp"
 #include "datadog/impl/core/upload_thread.hpp"
@@ -41,6 +46,7 @@ namespace datadog::impl {
 // Forward declarations
 class IHttpSubsystem;
 class IHttpClient;
+class NetworkAdapter;
 class NetworkAdapterState;
 
 /**
@@ -82,21 +88,27 @@ enum class CoreState : uint8_t {
  * Platform-specific dependencies injected when the Core is constructed.
  */
 struct CoreSubsystems {
-  std::unique_ptr<platform::IClock> clock;
+  std::shared_ptr<platform::IClock> clock;
   std::unique_ptr<IFilesystem> fs;
   std::unique_ptr<IHttpSubsystem> http;
   std::unique_ptr<platform::ISystemInfo> system_info;
+  std::shared_ptr<ITraceIDGenerator> trace_id_generator;
+  std::shared_ptr<ISpanIDGenerator> span_id_generator;
 
   explicit CoreSubsystems(
-      std::unique_ptr<platform::IClock>&& in_clock,
+      std::shared_ptr<platform::IClock> in_clock,
       std::unique_ptr<IFilesystem>&& in_fs,
       std::unique_ptr<IHttpSubsystem>&& in_http,
-      std::unique_ptr<platform::ISystemInfo>&& in_system_info
+      std::unique_ptr<platform::ISystemInfo>&& in_system_info,
+      std::shared_ptr<ITraceIDGenerator> in_trace_id_generator,
+      std::shared_ptr<ISpanIDGenerator> in_span_id_generator
   )
       : clock(std::move(in_clock)),
         fs(std::move(in_fs)),
         http(std::move(in_http)),
-        system_info(std::move(in_system_info)) {}
+        system_info(std::move(in_system_info)),
+        trace_id_generator(std::move(in_trace_id_generator)),
+        span_id_generator(std::move(in_span_id_generator)) {}
 
   /**
    * Initializes the default implementations of platform subsystems, to be injected
@@ -315,6 +327,12 @@ class Core {
    */
   static std::unique_ptr<Core> Create(
       const CoreConfig& config, TrackingConsent tracking_consent
+  );
+
+  std::shared_ptr<NetworkAdapter> CreateNetworkAdapter(
+      TraceInjectionPolicy policy,
+      float sample_rate,
+      std::optional<FirstPartyHosts> custom_first_party_hosts = std::nullopt
   );
 
   /**

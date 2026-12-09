@@ -6,15 +6,19 @@
 
 #include "span_id_generator.hpp"
 
+#include <cstdint>
+
+#include "datadog/impl/types/util/insecure_random_generator.hpp"
+
 namespace datadog::impl {
 
-DefaultSpanIDGenerator::DefaultSpanIDGenerator()
-    // Intentionally capped at INT64_MAX since some tracers cannot handle
-    // the most significant bit set.
-    : _random_generator(1, INT64_MAX) {}
+DefaultSpanIDGenerator::DefaultSpanIDGenerator() = default;
 
 SpanID DefaultSpanIDGenerator::Generate() {
-  return SpanID(_random_generator.NextValue());
+  // Intentionally capped at INT64_MAX since some tracers cannot handle
+  // the most significant bit set.
+  thread_local InsecureRandomUInt64Generator random_generator(1, INT64_MAX);
+  return SpanID(random_generator.NextValue());
 }
 
 }  // namespace datadog::impl

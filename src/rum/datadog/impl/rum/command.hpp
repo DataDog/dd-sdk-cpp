@@ -208,11 +208,14 @@ struct RumStartResourcePayload {
 
   std::string key;
   RumRequestDetails request;
+  std::optional<ResourceTraceContext> trace_context;
 
   explicit RumStartResourcePayload(
-      std::string_view in_key, const RumRequestDetails& in_request
+      std::string_view in_key,
+      const RumRequestDetails& in_request,
+      const std::optional<ResourceTraceContext>& in_trace_context = std::nullopt
   )
-      : key(in_key), request(in_request) {}
+      : key(in_key), request(in_request), trace_context(in_trace_context) {}
 };
 
 /**
@@ -227,13 +230,18 @@ struct RumStopResourcePayload {
   std::string key;
   RumResponseDetails response;
   std::optional<RumErrorDetails> error;
+  std::optional<ResourceTraceContext> trace_context;
 
   explicit RumStopResourcePayload(
       std::string_view in_key,
       const RumResponseDetails& in_response,
-      const std::optional<RumErrorDetails>& in_error
+      const std::optional<RumErrorDetails>& in_error,
+      const std::optional<ResourceTraceContext>& in_trace_context = std::nullopt
   )
-      : key(in_key), response(in_response), error(in_error) {}
+      : key(in_key),
+        response(in_response),
+        error(in_error),
+        trace_context(in_trace_context) {}
 };
 
 /**
@@ -456,9 +464,14 @@ struct RumCommand {
 
   /** Creates a new 'StartResource' command. */
   static RumCommand StartResource(
-      RumCommandParams&& base, std::string_view key, const RumRequestDetails& request
+      RumCommandParams&& base,
+      std::string_view key,
+      const RumRequestDetails& request,
+      const std::optional<ResourceTraceContext>& trace_context = std::nullopt
   ) {
-    return RumCommand(std::move(base), RumStartResourcePayload(key, request));
+    return RumCommand(
+        std::move(base), RumStartResourcePayload(key, request, trace_context)
+    );
   }
 
   /** Creates a new 'StopResource' command. */
@@ -466,9 +479,12 @@ struct RumCommand {
       RumCommandParams&& base,
       std::string_view key,
       const RumResponseDetails& response = RumResponseDetails(),
-      const std::optional<RumErrorDetails>& error = std::nullopt
+      const std::optional<RumErrorDetails>& error = std::nullopt,
+      const std::optional<ResourceTraceContext>& trace_context = std::nullopt
   ) {
-    return RumCommand(std::move(base), RumStopResourcePayload(key, response, error));
+    return RumCommand(
+        std::move(base), RumStopResourcePayload(key, response, error, trace_context)
+    );
   }
 
   /** Creates a new 'AddAction' command. */

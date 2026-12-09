@@ -8,17 +8,29 @@
 
 #include <cctype>
 #include <memory>
+#include <optional>
+#include <string>
 
 #include "datadog/core.h"
 #include "datadog/uuid.hpp"
 
 #include "datadog/c/core_glue.hpp"
+#include "datadog/c/network_instrumentation_glue.hpp"
 #include "datadog/c/rum_glue.hpp"
 #include "datadog/impl/core/core.hpp"
 #include "datadog/impl/core/util/validation.hpp"
 #include "datadog/impl/rum/rum.hpp"
 #include "datadog/impl/rum/types.hpp"
 #include "datadog/impl/types/attribute/types.hpp"
+
+static std::optional<datadog::ResourceTraceContext> resource_trace_context_from_c(
+    const dd_resource_trace_context_t* trace_context
+) {
+  if (!trace_context) {
+    return std::nullopt;
+  }
+  return trace_context->value;
+}
 
 // NOLINTBEGIN(cppcoreguidelines-owning-memory)
 
@@ -434,6 +446,17 @@ void dd_rum_start_resource(
     const char* url,
     dd_attribute_t* attributes
 ) {
+  dd_rum_start_resource_with_trace_context(rum, key, method, url, attributes, nullptr);
+}
+
+void dd_rum_start_resource_with_trace_context(
+    dd_rum_t* rum,
+    const char* key,
+    dd_rum_resource_method_t method,
+    const char* url,
+    dd_attribute_t* attributes,
+    const dd_resource_trace_context_t* trace_context
+) {
   // If the underlying feature is NULL, this call is a no-op
   if (!rum || !rum->impl) {
     return;
@@ -464,7 +487,9 @@ void dd_rum_start_resource(
   const datadog::impl::RumRequestDetails request{
       datadog::RumResourceMethod_FromC(method), url
   };
-  rum->impl->StartResource(key, request, cpp_attributes);
+  rum->impl->StartResource(
+      key, request, cpp_attributes, resource_trace_context_from_c(trace_context)
+  );
 }
 
 void dd_rum_stop_resource(
@@ -474,6 +499,20 @@ void dd_rum_stop_resource(
     int64_t size,
     dd_rum_resource_type_t type,
     dd_attribute_t* attributes
+) {
+  dd_rum_stop_resource_with_trace_context(
+      rum, key, status_code, size, type, attributes, nullptr
+  );
+}
+
+void dd_rum_stop_resource_with_trace_context(
+    dd_rum_t* rum,
+    const char* key,
+    int32_t status_code,
+    int64_t size,
+    dd_rum_resource_type_t type,
+    dd_attribute_t* attributes,
+    const dd_resource_trace_context_t* trace_context
 ) {
   // If the underlying feature is NULL, this call is a no-op
   if (!rum || !rum->impl) {
@@ -499,7 +538,13 @@ void dd_rum_stop_resource(
   const datadog::impl::RumResponseDetails response{
       status_code, size, datadog::RumResourceType_FromC(type)
   };
-  rum->impl->StopResource(key, response, std::nullopt, cpp_attributes);
+  rum->impl->StopResource(
+      key,
+      response,
+      std::nullopt,
+      cpp_attributes,
+      resource_trace_context_from_c(trace_context)
+  );
 }
 
 void dd_rum_stop_resource_with_error(
@@ -511,6 +556,30 @@ void dd_rum_stop_resource_with_error(
     bool is_network_error,
     int32_t status_code,
     dd_attribute_t* attributes
+) {
+  dd_rum_stop_resource_with_error_and_trace_context(
+      rum,
+      key,
+      error_message,
+      error_type,
+      error_stack_trace,
+      is_network_error,
+      status_code,
+      attributes,
+      nullptr
+  );
+}
+
+void dd_rum_stop_resource_with_error_and_trace_context(
+    dd_rum_t* rum,
+    const char* key,
+    const char* error_message,
+    const char* error_type,
+    const char* error_stack_trace,
+    bool is_network_error,
+    int32_t status_code,
+    dd_attribute_t* attributes,
+    const dd_resource_trace_context_t* trace_context
 ) {
   // If the underlying feature is NULL, this call is a no-op
   if (!rum || !rum->impl) {
@@ -549,7 +618,9 @@ void dd_rum_stop_resource_with_error(
       error_stack_trace ? error_stack_trace : "",
       is_network_error
   };
-  rum->impl->StopResource(key, response, error, cpp_attributes);
+  rum->impl->StopResource(
+      key, response, error, cpp_attributes, resource_trace_context_from_c(trace_context)
+  );
 }
 
 void dd_rum_report_app_display_initialized(dd_rum_t* rum) {

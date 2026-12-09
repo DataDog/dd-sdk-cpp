@@ -9,12 +9,14 @@
 #include <cinttypes>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "datadog/api.hpp"
 #include "datadog/attribute.hpp"
 #include "datadog/core.hpp"
+#include "datadog/network_instrumentation.hpp"
 #include "datadog/timestamp.hpp"
 #include "datadog/uuid.hpp"
 
@@ -446,12 +448,19 @@ class Rum {
    *  non-empty.
    * @param attributes - An optional set of custom attributes describing the resource,
    *  provided as an Attribute with ValueType::Object.
+   * @param trace_context - An optional object containing distributed tracing
+   *  information, or `std::nullopt` (the default value) for no distributed tracing. If
+   *  a `ResourceTraceContext` is passed both here and in `StopResource` or
+   *  `StopResourceWithError` for the same `key`, the ones passed in the stop methods
+   *  take precedence. See @ref NetworkAdapter on how to obtain a
+   *  `ResourceTraceContext`.
    */
   DATADOG_API void StartResource(
       std::string_view key,
       RumResourceMethod method,
       std::string_view url,
-      const Attribute& attributes = Attribute()
+      const Attribute& attributes = Attribute(),
+      const std::optional<ResourceTraceContext>& trace_context = std::nullopt
   );
 
   /**
@@ -470,13 +479,19 @@ class Rum {
    * @param attributes - An optional set of custom attributes describing the resource,
    *  provided as an Attribute with ValueType::Object, to be merged with any custom
    *  attribute values provided when the resource was started.
+   * @param trace_context - An optional object containing distributed tracing
+   *  information, or `std::nullopt` (the default value) for no distributed tracing. If
+   *  a `ResourceTraceContext` is passed both in `StartResource` and here for the same
+   *  `key`, the one passed here takes precedence. See @ref NetworkAdapter on how to
+   *  obtain a `ResourceTraceContext`.
    */
   DATADOG_API void StopResource(
       std::string_view key,
       int32_t status_code = 0,
       int64_t size = -1,
       RumResourceType type = RumResourceType::Unknown,
-      const Attribute& attributes = Attribute()
+      const Attribute& attributes = Attribute(),
+      const std::optional<ResourceTraceContext>& trace_context = std::nullopt
   );
 
   /**
@@ -498,6 +513,11 @@ class Rum {
    * @param attributes - An optional set of custom attributes describing the resource,
    *  provided as an Attribute with ValueType::Object, to be merged with any custom
    *  attribute values provided when the resource was started.
+   * @param trace_context - An optional object containing distributed tracing
+   *  information, or `std::nullopt` (the default value) for no distributed tracing. If
+   *  a `ResourceTraceContext` is passed both in `StartResource` and here for the same
+   *  `key`, the one passed here takes precedence. See @ref NetworkAdapter on how to
+   *  obtain a `ResourceTraceContext`.
    */
   DATADOG_API void StopResourceWithError(
       std::string_view key,
@@ -506,7 +526,8 @@ class Rum {
       std::string_view error_stack_trace = {},
       bool is_network_error = false,
       int32_t status_code = 0,
-      const Attribute& attributes = Attribute()
+      const Attribute& attributes = Attribute(),
+      const std::optional<ResourceTraceContext>& trace_context = std::nullopt
   );
 
   /**

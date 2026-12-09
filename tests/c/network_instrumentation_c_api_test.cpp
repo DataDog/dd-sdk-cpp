@@ -18,6 +18,8 @@
 #include "datadog/c/network_instrumentation_glue.hpp"
 #include "datadog/impl/core/tracing/http_header_writer.hpp"
 
+#include "support/core.hpp"
+
 using datadog::HttpHeader;
 using datadog::TraceInjectionPolicy;
 using datadog::impl::HttpHeaderWriter;
@@ -66,4 +68,28 @@ TEST_CASE("dd_http_headers", "[unit][tracing][c-api]") {
     REQUIRE(success);
     REQUIRE(std::string_view(header.value) == expected);
   }
+}
+
+TEST_CASE("dd_request_trace context", "[unit][tracing][c-api]") {
+  std::unique_ptr<dd_request_trace_t, decltype(&dd_request_trace_destroy)> owner(
+      std::make_unique<dd_request_trace>(
+          datadog::RequestTrace{
+              {},
+              CoreTestHarness::CreateResourceTraceContext(
+                  "trace", "span", "parent", 0.5
+              )
+          }
+      )
+          .release(),
+      dd_request_trace_destroy
+  );
+  const auto* context = dd_request_trace_get_trace_context(owner.get());
+  REQUIRE(context);
+  REQUIRE(std::string_view(dd_resource_trace_context_get_trace_id(context)) == "trace");
+  REQUIRE(std::string_view(dd_resource_trace_context_get_span_id(context)) == "span");
+  REQUIRE(
+      std::string_view(dd_resource_trace_context_get_parent_span_id(context)) ==
+      "parent"
+  );
+  REQUIRE(dd_resource_trace_context_get_rule_psr(context) == 0.5);
 }
