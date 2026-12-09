@@ -1,0 +1,60 @@
+benchmark-linux:
+  # - COMPILE: Build with Clang 20 on Linux amd64
+  # - CONFIG:  Release build, with benchmarks
+  # - RUNTIME: Run every benchmark suite natively, then again under Callgrind to count
+  #            instructions, which barely vary between runs, unlike native timings
+  # - UPLOAD:  On `develop`, submit the results to Datadog as cpp.perf.* metrics. On
+  #            other branches, print the series that would be submitted
+  #
+  # The results files are kept as artifacts on every branch. Benchmark failures don't
+  # block merges, since nothing gates on benchmark results yet.
+  #
+  # The API key is stored under the Vault path for this repository's trusted jobs, which
+  # only jobs on protected refs (here, `develop`) can read. This job reaches Vault with
+  # its CI Identity because ddoghq/ci-identities enables that for it by name, in
+  # `emissary-ci-id-mode.toml`: renaming the job means updating that entry.
+  stage: test
+  dependencies: []
+  tags: [arch:amd64]
+  image: ${GOLDEN_LINUX_IMAGE}
+  allow_failure: true
+  variables:
+    BENCHMARK_RESULTS: benchmark-results
+    DD_SITE: datadoghq.com
+  script:
+    - python3 -m venv .venv && .venv/bin/python -m pip install -e '.[benchmark]'
+    - >
+      cmake
+      -DCMAKE_BUILD_TYPE=Release
+      -DDD_BUILD_BENCHMARKS=ON
+      -S . -B build-bench
+    - cmake --build build-bench --parallel ${NUM_PARALLEL_BUILD_JOBS}
+
+    # CI checks out a detached HEAD, so name the branch explicitly. A failed run still
+    # writes its results file, but stops the job before anything is uploaded.
+    - >
+      .venv/bin/python tools/benchmark/main.py run
+      --branch ${CI_COMMIT_REF_NAME}
+      --out ${BENCHMARK_RESULTS}/native.json
+    - >
+      .venv/bin/python tools/benchmark/main.py run --callgrind
+      --branch ${CI_COMMIT_REF_NAME}
+      --jobs ${NUM_PARALLEL_BUILD_JOBS}
+      --out ${BENCHMARK_RESULTS}/callgrind.json
+
+    # Read the API key without echoing it. Assigning it separately from `export` keeps
+    # a failed read from being masked by the exit status of `export`.
+    - |
+      set +o xtrace
+      if [ "${CI_COMMIT_BRANCH}" = "develop" ]; then
+        DD_API_KEY=$(vault kv get -field=api_key kv/ci/datadog/dd-sdk-cpp/trusted-jobs/benchmark-metrics)
+        test -n "${DD_API_KEY}"
+        export DD_API_KEY
+        .venv/bin/python tools/benchmark/main.py upload ${BENCHMARK_RESULTS}/native.json --callgrind ${BENCHMARK_RESULTS}/callgrind.json
+      else
+        .venv/bin/python tools/benchmark/main.py upload --dry-run ${BENCHMARK_RESULTS}/native.json --callgrind ${BENCHMARK_RESULTS}/callgrind.json
+      fi
+  artifacts:
+    when: always
+    paths:
+      - benchmark-results/

@@ -134,6 +134,16 @@ ENV PATH="/usr/lib/llvm-20/bin:${PATH}"
 ENV CC=clang-20
 ENV CXX=clang++-20
 
+# Install the tools that the benchmark-linux job needs:
+# - valgrind: Its Callgrind tool counts the instructions that the benchmarks execute,
+#             and the benchmarks need its headers at build time to mark what to count
+# - vault:    Reads the API key that the job uploads benchmark metrics with
+RUN apt-get update && apt-get install -y --no-install-recommends valgrind
+RUN wget -O - https://apt.releases.hashicorp.com/gpg | gpg --dearmor - | tee /usr/share/keyrings/hashicorp-archive-keyring.gpg >/dev/null
+RUN echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com noble main" | tee /etc/apt/sources.list.d/hashicorp.list >/dev/null \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends vault
+
 # Build `ci/dd-sdk-cpp/clang20-x86` with: --target clang20-x86
 # Extends clang20 with 32-bit cross-compilation support: gcc-multilib provides the
 # 32-bit glibc/libgcc stubs that Clang needs for -m32, and the :i386 library packages
