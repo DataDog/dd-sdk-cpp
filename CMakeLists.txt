@@ -132,6 +132,14 @@ if(DD_BUILD_BENCHMARKS)
     if(DD_BUILD_SHARED)
         message(FATAL_ERROR "DD_BUILD_BENCHMARKS can't be combined with DD_BUILD_SHARED")
     endif()
+
+    # tools/benchmark measures each size probe after stripping symbols and debug info from
+    # a copy of it, with the strip tool that CMake finds. MSVC keeps debug info in separate
+    # PDB files, so its executables are measured as they are, with no strip tool.
+    if(NOT MSVC AND NOT CMAKE_STRIP)
+        message(FATAL_ERROR "DD_BUILD_BENCHMARKS requires a strip tool, but CMake didn't find one: configure with -DCMAKE_STRIP=<path to strip>")
+    endif()
+
     if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
         message(FATAL_ERROR "DD_BUILD_BENCHMARKS requires CMAKE_BUILD_TYPE to be Release or RelWithDebInfo (got '${CMAKE_BUILD_TYPE}')")
     endif()
