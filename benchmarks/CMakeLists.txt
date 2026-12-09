@@ -153,6 +153,21 @@ unset(_dd_size_probe_target)
 unset(_dd_size_probe_features)
 unset(_dd_benchmark_size_probes)
 
+# By default, MSVC's linker removes unreferenced functions (/OPT:REF) and folds identical
+# ones (/OPT:ICF) in a Release build, where /O2 puts each function in its own section
+# (/Gy). It also links a RelWithDebInfo build incrementally, which pads the executable
+# by an amount that depends on earlier builds. Turn all three off for the size probes,
+# so that, as with the GNU and Apple linkers' defaults, each probe keeps every function
+# in the SDK object files it links, and its size doesn't depend on build history.
+if(MSVC)
+    foreach(_dd_size_probe IN LISTS DD_BENCHMARK_SIZE_PROBES ITEMS baseline)
+        target_link_options(size_probe_${_dd_size_probe} PRIVATE
+            /INCREMENTAL:NO /OPT:NOREF /OPT:NOICF
+        )
+    endforeach()
+    unset(_dd_size_probe)
+endif()
+
 # Describe this build for tools/benchmark: where each benchmark binary is, and the
 # details that results are tagged with. With a multi-config generator, each
 # configuration gets its own manifest.
