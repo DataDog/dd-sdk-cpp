@@ -160,8 +160,12 @@ class FeatureScope {
    *
    * If initialized with FeatureScope::CreateForTesting(), where mode == Synchronous,
    * the function will be immediately executed on the calling thread.
+   *
+   * @returns `true` if the function was enqueued (production mode) or executed
+   *  (synchronous test mode); `false` if the context queue has been stopped because
+   *  the SDK is shutting down, in which case the function is dropped and never runs.
    */
-  void ExecuteOnContextThread(const ContextThreadFunc& func);
+  bool ExecuteOnContextThread(const ContextThreadFunc& func);
 };
 
 }  // namespace datadog::impl
