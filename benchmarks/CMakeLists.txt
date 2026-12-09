@@ -186,6 +186,13 @@ foreach(_dd_size_probe IN LISTS DD_BENCHMARK_SIZE_PROBES)
     string(APPEND _dd_size_probes_json
         ", \"${_dd_size_probe}\": \"$<TARGET_FILE:size_probe_${_dd_size_probe}>\"")
 endforeach()
+
+# Record no strip tool, rather than CMake's "-NOTFOUND" value, when there's none to use
+# (only under MSVC, which the top-level CMakeLists.txt allows to have none)
+set(_dd_benchmark_strip "")
+if(CMAKE_STRIP)
+    set(_dd_benchmark_strip "${CMAKE_STRIP}")
+endif()
 file(GENERATE
     OUTPUT "${CMAKE_BINARY_DIR}/benchmarks/manifest-$<CONFIG>.json"
     CONTENT "{
@@ -196,7 +203,7 @@ file(GENERATE
   \"system\": \"${CMAKE_SYSTEM_NAME}\",
   \"processor\": \"${CMAKE_SYSTEM_PROCESSOR}\",
   \"compiler\": \"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\",
-  \"strip\": \"${CMAKE_STRIP}\",
+  \"strip\": \"${_dd_benchmark_strip}\",
   \"micro\": \"$<TARGET_FILE:micro>\",
   \"scenarios\": \"$<TARGET_FILE:scenarios>\",
   \"size_probes\": {${_dd_size_probes_json}}
@@ -205,5 +212,6 @@ file(GENERATE
 )
 unset(_dd_size_probe)
 unset(_dd_size_probes_json)
+unset(_dd_benchmark_strip)
 
 include(${DD_SDK_ROOT_DIR}/cmake/benchmark.cmake)
