@@ -4,9 +4,9 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2026-Present Datadog, Inc.
 
-#include "datadog/network_adapter.hpp"
-
 #include "datadog/impl/core/tracing/network_adapter.hpp"
+
+#include "datadog/network_instrumentation.hpp"
 
 namespace datadog {
 

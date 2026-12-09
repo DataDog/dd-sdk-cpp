@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "datadog/logging.hpp"
-#include "datadog/network_adapter.hpp"
+#include "datadog/network_instrumentation.hpp"
 #include "datadog/rum.hpp"
 
 #include "support/core.hpp"

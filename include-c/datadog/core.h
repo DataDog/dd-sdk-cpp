@@ -13,7 +13,6 @@
 
 #include "datadog/api.h"
 #include "datadog/attribute.h"
-#include "datadog/network_adapter.h"
 #include "datadog/network_instrumentation.h"
 
 #ifdef __cplusplus
