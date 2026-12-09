@@ -384,10 +384,15 @@ void Rum::StopAction(std::string_view new_name, const Attribute& attributes) {
 }
 
 void Rum::StartResource(
-    std::string_view key, const RumRequestDetails& request, const Attribute& attributes
+    std::string_view key,
+    const RumRequestDetails& request,
+    const Attribute& attributes,
+    const std::optional<ResourceTraceContext>& trace_context
 ) {
   DispatchAsync(
-      RumCommand::StartResource(GetBaseCommandParams(attributes), key, request)
+      RumCommand::StartResource(
+          GetBaseCommandParams(attributes), key, request, trace_context
+      )
   );
 }
 
@@ -395,10 +400,13 @@ void Rum::StopResource(
     std::string_view key,
     RumResponseDetails response,
     const std::optional<RumErrorDetails>& error,
-    const Attribute& attributes
+    const Attribute& attributes,
+    const std::optional<ResourceTraceContext>& trace_context
 ) {
   DispatchAsync(
-      RumCommand::StopResource(GetBaseCommandParams(attributes), key, response, error)
+      RumCommand::StopResource(
+          GetBaseCommandParams(attributes), key, response, error, trace_context
+      )
   );
 }
 

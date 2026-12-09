@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cinttypes>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -23,6 +24,7 @@ namespace datadog {
 namespace impl {
 class FirstPartyHostsMatcher;
 class HttpHeaderWriter;
+class NetworkAdapter;
 }  // namespace impl
 
 /**
@@ -182,6 +184,103 @@ class HttpHeader {
   std::string _value;
 
   friend class impl::HttpHeaderWriter;
+};
+
+/**
+ * Context object that must be passed to the `StartResource` or
+ * `StopResource`/`StopResourceWithError`.
+ *
+ * Contains the necessary information to link a RUM Resource to a request trace.
+ */
+class ResourceTraceContext {
+ public:
+  ResourceTraceContext(const ResourceTraceContext&) = default;
+  ResourceTraceContext(ResourceTraceContext&&) noexcept = default;
+  ResourceTraceContext& operator=(const ResourceTraceContext&) = default;
+  ResourceTraceContext& operator=(ResourceTraceContext&&) noexcept = default;
+
+  /**
+   * Obtains the distributed Trace ID from the trace context.
+   *
+   * You don't usually need to call this function since `StartResource`, `StopResource`
+   * and `StopResourceWithError` automatically obtain the required information from this
+   * conext. Use it if you need to inspect or use the data outside of the scope of this
+   * SDK.
+   */
+  const std::string& GetTraceID() const noexcept { return _trace_id; }
+
+  /**
+   * Obtains the distributed Span ID from the trace context.
+   *
+   * You don't usually need to call this function since `StartResource`, `StopResource`
+   * and `StopResourceWithError` automatically obtain the required information from this
+   * conext. Use it if you need to inspect or use the data outside of the scope of this
+   * SDK.
+   */
+  const std::string& GetSpanID() const noexcept { return _span_id; }
+
+  /**
+   * Obtains an optional parent Span ID from the trace context.
+   *
+   * You don't usually need to call this function since `StartResource`, `StopResource`
+   * and `StopResourceWithError` automatically obtain the required information from this
+   * conext. Use it if you need to inspect or use the data outside of the scope of this
+   * SDK.
+   */
+  const std::optional<std::string>& GetParentSpanID() const noexcept {
+    return _parent_span_id;
+  }
+
+  /**
+   * Obtains the value of the `_rule_psr` header. This is the effective sampling rate,
+   * between 0 and 1.
+   *
+   * You don't usually need to call this function since `StartResource`, `StopResource`
+   * and `StopResourceWithError` automatically obtain the required information from this
+   * conext. Use it if you need to inspect or use the data outside of the scope of this
+   * SDK.
+   */
+  double GetRulePSR() const noexcept { return _rule_psr; }
+
+ private:
+  ResourceTraceContext(
+      std::string trace_id,
+      std::string span_id,
+      std::optional<std::string> parent_span_id,
+      double rule_psr
+  )
+      : _trace_id(std::move(trace_id)),
+        _span_id(std::move(span_id)),
+        _parent_span_id(std::move(parent_span_id)),
+        _rule_psr(rule_psr) {}
+
+  std::string _trace_id;
+  std::string _span_id;
+  std::optional<std::string> _parent_span_id;
+  double _rule_psr;
+
+  friend class impl::NetworkAdapter;
+  friend struct ::CoreTestHarness;
+};
+
+/**
+ * Contains the distributed tracing information returned by a Network Adapter.
+ */
+struct RequestTrace {
+  /**
+   * Headers that should be appended to the request with the necessary distributed
+   * tracing information.
+   *
+   * @see @ref NetworkAdapter class documentation for an usage example.
+   */
+  std::vector<HttpHeader> headers;
+  /**
+   * Context object that must be passed to the `StartResource` or
+   * `StopResource`/`StopResourceWithError` functions.
+   *
+   * @see @ref NetworkAdapter class documentation for an usage example.
+   */
+  std::optional<ResourceTraceContext> trace_context;
 };
 
 /**
