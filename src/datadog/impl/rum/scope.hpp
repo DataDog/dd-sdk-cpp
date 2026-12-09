@@ -20,6 +20,7 @@
 #include "datadog/impl/core/feature_scope.hpp"
 #include "datadog/impl/core/platform/clock.hpp"
 #include "datadog/impl/rum/command.hpp"
+#include "datadog/impl/rum/timeseries/session_registry.hpp"
 #include "datadog/impl/types/diagnostics.hpp"
 
 namespace datadog {
@@ -38,6 +39,12 @@ struct RumScopeDependencies {
   const platform::IClock& clock;
   bool track_anonymous_user;  // From RumConfig::track_anonymous_user
   std::shared_ptr<const RumContextReceiver> context_receiver;  // May be null
+  /**
+   * Sessions for which timeseries data was collected; filled by the timeseries
+   * pipelines and read when RUM events are built. Null if timeseries are disabled,
+   * which is always the case until timeseries collection is wired into RUM.
+   */
+  std::shared_ptr<CollectedTimeseriesSessionRegistry> collected_sessions_registry;
 
  private:
   float _sampling_rate;  // [0.0f..100.f], from RumConfig::session_sample_rate
@@ -60,6 +67,16 @@ struct RumScopeDependencies {
    * session scope ignores most commands and generate no events.
    */
   bool ShouldSampleSession(const UUID& session_id) const;
+
+  /**
+   * Whether at least one timeseries data point was collected for the session with
+   * `session_id`; serialized as `session.has_timeseries`. Always false if timeseries
+   * are disabled. Thread-safe.
+   */
+  bool HasTimeseries(const UUID& session_id) const {
+    return collected_sessions_registry &&
+           collected_sessions_registry->IsTimeseriesCollected(session_id);
+  }
 
   /** Returns the configured session sample rate in [0.0, 100.0]. */
   float GetSessionSampleRate() const { return _sampling_rate; }

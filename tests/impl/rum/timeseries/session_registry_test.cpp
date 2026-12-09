@@ -4,7 +4,7 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2025-Present Datadog, Inc.
 
-#include "datadog/impl/rum/timeseries/collected_session_registry.hpp"
+#include "datadog/impl/rum/timeseries/session_registry.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>

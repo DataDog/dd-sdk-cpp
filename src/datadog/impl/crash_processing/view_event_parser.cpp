@@ -83,13 +83,20 @@ bool RumViewEventParser::Parse(std::string_view view_event_json) {
   }
 
   // Extract the basic details of the session that contained the view: these values
-  // (session.type, and session.has_replay if true) will be carried forward into
-  // RumErrorEvent::Session
+  // (session.type, and session.has_replay/has_timeseries if true) will be carried
+  // forward into RumErrorEvent::Session
   if (!ParseRumSessionType(extract(spans.session_type), values.session_type)) {
     return false;
   }
   if (spans.session_has_replay.OK()) {
     if (!ParseJsonBool(extract(spans.session_has_replay), values.session_has_replay)) {
+      return false;
+    }
+  }
+  if (spans.session_has_timeseries.OK()) {
+    if (!ParseJsonBool(
+            extract(spans.session_has_timeseries), values.session_has_timeseries
+        )) {
       return false;
     }
   }
@@ -222,6 +229,8 @@ void RumViewEventParser::ScanSessionObject(JsonScanner& scanner) {
         spans.session_type = scanner.SkipStringLiteral();
       } else if (scanner.TrySkipObjectPropertyKey("has_replay")) {
         spans.session_has_replay = scanner.SkipBoolLiteral();
+      } else if (scanner.TrySkipObjectPropertyKey("has_timeseries")) {
+        spans.session_has_timeseries = scanner.SkipBoolLiteral();
       } else {
         // Advance past properties that we don't need to handle
         scanner.SkipObjectProperty();
