@@ -84,19 +84,6 @@ NetworkAdapter::RequestTrace NetworkAdapter::TraceForHostname(
     return {};
   }
 
-  TraceContext context(
-      _trace_id_generator->Generate(),
-      _span_id_generator->Generate(),
-      std::nullopt,
-      sampler->GetSampleRate(),
-      sample ? SamplingPriority::AutoKeep : SamplingPriority::AutoDrop,
-      SamplingMechanism::AgentRate,
-      session_id,
-      state_snapshot.user_id,
-      state_snapshot.account_id,
-      std::nullopt
-  );
-
   std::optional<TracingHeaderTypes> tracing_headers;
   if (_custom_first_party_hosts) {
     tracing_headers =
@@ -109,6 +96,19 @@ NetworkAdapter::RequestTrace NetworkAdapter::TraceForHostname(
   if (!tracing_headers || *tracing_headers == TracingHeaderTypes::None) {
     return {};
   }
+
+  TraceContext context(
+      _trace_id_generator->Generate(),
+      _span_id_generator->Generate(),
+      std::nullopt,
+      sampler->GetSampleRate(),
+      sample ? SamplingPriority::AutoKeep : SamplingPriority::AutoDrop,
+      SamplingMechanism::AgentRate,
+      session_id,
+      state_snapshot.user_id,
+      state_snapshot.account_id,
+      std::nullopt
+  );
 
   auto headers = HttpHeaderWriter::CreateHeaders(
       context,

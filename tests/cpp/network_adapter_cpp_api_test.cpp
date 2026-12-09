@@ -213,6 +213,14 @@ TEST_CASE("NetworkAdapter no-op instrumentation", "[unit][tracing][cpp-api]") {
 
 TEST_CASE("NetworkAdapter public host overrides", "[unit][tracing][cpp-api]") {
   const bool use_url = GENERATE(false, true);
+  const auto [hostname, header_types] = GENERATE(
+      Catch::Generators::table<const char*, TracingHeaderTypes>({
+          {"private.example.com", TracingHeaderTypes::None},
+          {"api.example.com", TracingHeaderTypes::B3},
+          {"core-only.example", TracingHeaderTypes::Tracecontext},
+      })
+  );
+  CAPTURE(hostname, use_url);
   auto config = MOCK_CORE_CONFIG;
   config.SetFirstPartyHosts(FirstPartyHosts(
       std::vector<FirstPartyHost>{
@@ -235,23 +243,13 @@ TEST_CASE("NetworkAdapter public host overrides", "[unit][tracing][cpp-api]") {
           }
       )
   );
-  size_t request_index = 0;
-  for (const auto* hostname :
-       {"private.example.com", "api.example.com", "core-only.example"}) {
-    const auto trace =
-        use_url ? adapter->TraceForUrl(std::string("https://") + hostname)
-                : std::optional<RequestTrace>{adapter->TraceForHostname(hostname)};
-    REQUIRE(trace);
-    auto expected = ExpectedMockRequestTrace(request_index++);
-    if (std::string_view(hostname) == "private.example.com") {
-      expected.header_types = TracingHeaderTypes::None;
-    } else {
-      expected.header_types = std::string_view(hostname) == "api.example.com"
-                                  ? TracingHeaderTypes::B3
-                                  : TracingHeaderTypes::Tracecontext;
-    }
-    RequireRequestTrace(*trace, expected);
-  }
+  const auto trace =
+      use_url ? adapter->TraceForUrl(std::string("https://") + hostname)
+              : std::optional<RequestTrace>{adapter->TraceForHostname(hostname)};
+  REQUIRE(trace);
+  auto expected = ExpectedMockRequestTrace();
+  expected.header_types = header_types;
+  RequireRequestTrace(*trace, expected);
   core->Stop();
 }
 
