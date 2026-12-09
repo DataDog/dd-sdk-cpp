@@ -45,6 +45,7 @@ class NetworkAdapterState : public SamplingDecisionProvider {
   void SetSessionSnapshot(
       const UUID& session_id, const DeterministicSampler& sampler
   ) override;
+  void ClearSessionSnapshot() override;
   Snapshot GetSnapshot() const;
 
  private:

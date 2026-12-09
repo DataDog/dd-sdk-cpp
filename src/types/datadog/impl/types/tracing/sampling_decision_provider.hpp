@@ -39,6 +39,7 @@ class SamplingDecisionProvider {
   virtual void SetSessionSnapshot(
       const UUID& session_id, const DeterministicSampler& sampler
   ) = 0;
+  virtual void ClearSessionSnapshot() = 0;
 
   virtual void SetRumEnabled(bool is_enabled) = 0;
 };

@@ -56,6 +56,11 @@ void NetworkAdapterState::SetSessionSnapshot(
   _session_snapshot = SessionSnapshot{session_id, sampler};
 }
 
+void NetworkAdapterState::ClearSessionSnapshot() {
+  std::lock_guard lock(_mutex);
+  _session_snapshot.reset();
+}
+
 NetworkAdapterState::Snapshot NetworkAdapterState::GetSnapshot() const {
   std::lock_guard lock(_mutex);
   return {
