@@ -9,7 +9,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <random>
 #include <stdexcept>
 #include <type_traits>
@@ -30,10 +29,7 @@ namespace datadog::impl {
 template <typename NumberType>
 class InsecureRandomGenerator final {
  public:
-  explicit InsecureRandomGenerator(
-      NumberType minimum = std::numeric_limits<NumberType>::lowest(),
-      NumberType maximum = std::numeric_limits<NumberType>::max()
-  )
+  explicit InsecureRandomGenerator(NumberType minimum, NumberType maximum)
       : _engine(CreateEngine()), _distribution(CreateDistribution(minimum, maximum)) {}
 
   InsecureRandomGenerator(const InsecureRandomGenerator&) = delete;

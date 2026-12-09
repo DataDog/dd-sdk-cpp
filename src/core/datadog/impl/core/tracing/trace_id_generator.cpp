@@ -20,7 +20,7 @@ DefaultTraceIDGenerator::DefaultTraceIDGenerator(
     : _clock(std::move(clock)) {}
 
 TraceID DefaultTraceIDGenerator::Generate() {
-  thread_local InsecureRandomUInt64Generator random_generator(1);
+  thread_local InsecureRandomUInt64Generator random_generator(1, UINT64_MAX);
   const auto now_in_seconds = std::chrono::duration_cast<std::chrono::seconds>(
       _clock->Now().time_since_epoch()
   );

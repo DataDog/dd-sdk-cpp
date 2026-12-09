@@ -52,7 +52,7 @@ TEST_CASE("InsecureRandomGenerator", "[unit][random]") {
     constexpr std::size_t RUN_COUNT = 1000;
     constexpr std::size_t MINIMUM_UNIQUE_VALUES = RUN_COUNT * 95 / 100;
 
-    InsecureRandomUInt64Generator generator;
+    InsecureRandomUInt64Generator generator(0, UINT64_MAX);
     std::unordered_set<uint64_t> values;
     for (std::size_t iteration = 0; iteration < RUN_COUNT; ++iteration) {
       values.insert(generator.NextValue());

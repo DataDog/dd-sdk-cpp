@@ -109,7 +109,7 @@ TEST_CASE("DeterministicSampler", "[unit][tracing]") {
       uint32_t sampled_count = 0;
       uint32_t not_sampled_count = 0;
 
-      InsecureRandomUInt64Generator random;
+      InsecureRandomUInt64Generator random(0, UINT64_MAX);
       for (std::size_t i = 0; i < RUN_COUNT_PER_SAMPLE_RATE; i++) {
         if (DeterministicSampler{random.NextValue(), sample_rate}.Sample()) {
           sampled_count++;
