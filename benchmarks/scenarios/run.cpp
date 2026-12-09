@@ -6,6 +6,7 @@
 
 #include "scenarios/run.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <optional>
 #include <string>
@@ -88,12 +89,21 @@ bool RunScenario(const Scenario& scenario, ScenarioContext& ctx) {
   sdk.Release();
   const auto after_shutdown = checkpoint(ctx, "phase=shutdown");
 
+  // The peak RSS that the OS reports can be lower than an RSS read earlier in the same
+  // run. Linux, for one, only brings its peak up to date at certain events, so memory
+  // that's released before one of them is never counted. Report each peak as at least
+  // every RSS read by then, so that the metrics never contradict each other; the peak
+  // is still a lower bound, since it can miss memory released between checkpoints.
+  double peak_rss_bytes = 0;
   if (after_startup) {
+    peak_rss_bytes = std::max(after_startup->peak_rss_bytes, after_startup->rss_bytes);
     ctx.metrics["startup.cpu_time"] = after_startup->cpu_time_ns;
-    ctx.metrics["peak_rss_after_startup"] = after_startup->peak_rss_bytes;
+    ctx.metrics["peak_rss_after_startup"] = peak_rss_bytes;
     ctx.metrics["rss_after_startup"] = after_startup->rss_bytes;
   }
   if (after_usage) {
+    peak_rss_bytes =
+        std::max({peak_rss_bytes, after_usage->peak_rss_bytes, after_usage->rss_bytes});
     ctx.metrics["rss_after_usage"] = after_usage->rss_bytes;
     ctx.metrics["thread_count"] = static_cast<double>(after_usage->thread_count);
   }
@@ -107,7 +117,10 @@ bool RunScenario(const Scenario& scenario, ScenarioContext& ctx) {
   }
   if (after_shutdown) {
     ctx.metrics["cpu_time"] = after_shutdown->cpu_time_ns;
-    ctx.metrics["peak_rss"] = after_shutdown->peak_rss_bytes;
+    peak_rss_bytes = std::max(
+        {peak_rss_bytes, after_shutdown->peak_rss_bytes, after_shutdown->rss_bytes}
+    );
+    ctx.metrics["peak_rss"] = peak_rss_bytes;
   }
 
   // The scenario called a feature it didn't register, so it didn't measure that
