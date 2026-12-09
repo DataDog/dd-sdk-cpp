@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "datadog/logging.h"
-#include "datadog/network_adapter.h"
+#include "datadog/network_instrumentation.h"
 #include "datadog/rum.h"
 #include "datadog/uuid.h"
 

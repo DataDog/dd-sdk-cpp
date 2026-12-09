@@ -4,13 +4,14 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2026-Present Datadog, Inc.
 
-#include "datadog/network_adapter.h"
+#include "datadog/impl/core/tracing/network_adapter.hpp"
 
 #include <utility>
 
+#include "datadog/network_instrumentation.h"
+
 #include "datadog/c/network_adapter_glue.hpp"
 #include "datadog/c/network_instrumentation_glue.hpp"
-#include "datadog/impl/core/tracing/network_adapter.hpp"
 
 // NOLINTBEGIN(cppcoreguidelines-owning-memory)
 

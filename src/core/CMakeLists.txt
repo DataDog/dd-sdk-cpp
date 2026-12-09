@@ -2,7 +2,7 @@
 # and message bus, feature registration, storage, upload, and platform support.
 dd_add_module(core
     DEPENDS types
-    PUBLIC_HEADERS core network_adapter
+    PUBLIC_HEADERS core
     SOURCES
         datadog/c/core_c_api.cpp
         datadog/c/network_adapter_c_api.cpp

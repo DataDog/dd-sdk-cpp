@@ -8,7 +8,7 @@
 
 #include <memory>
 
-#include "datadog/network_adapter.h"
+#include "datadog/network_instrumentation.h"
 
 namespace datadog::impl {
 class NetworkAdapter;

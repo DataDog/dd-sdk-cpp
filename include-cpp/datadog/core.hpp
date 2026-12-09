@@ -14,7 +14,6 @@
 
 #include "datadog/api.hpp"
 #include "datadog/attribute.hpp"
-#include "datadog/network_adapter.hpp"
 #include "datadog/network_instrumentation.hpp"
 
 struct CoreTestHarness;
