@@ -12,6 +12,7 @@ dd_add_module(core
         datadog/impl/core/tracing/datadog_header_writer.cpp
         datadog/impl/core/tracing/first_party_hosts_matcher.cpp
         datadog/impl/core/tracing/http_header_writer.cpp
+        datadog/impl/core/tracing/network_adapter_state.cpp
         datadog/impl/core/tracing/span_id_generator.cpp
         datadog/impl/core/tracing/trace_id_generator.cpp
         datadog/impl/core/tracing/w3c_header_writer.cpp
