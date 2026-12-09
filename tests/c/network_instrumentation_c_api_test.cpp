@@ -31,12 +31,8 @@ static_assert(
     static_cast<int>(TraceInjectionPolicy::Sampled) == DD_TRACE_INJECTION_POLICY_SAMPLED
 );
 
-using HeadersPtr =
-    std::unique_ptr<dd_http_headers_t, decltype(&dd_http_headers_destroy)>;
-
-static HeadersPtr make_headers(std::vector<HttpHeader> headers) {
-  auto owner = std::make_unique<dd_http_headers>(std::move(headers));
-  return HeadersPtr(owner.release(), dd_http_headers_destroy);
+static std::unique_ptr<dd_http_headers> make_headers(std::vector<HttpHeader> headers) {
+  return std::make_unique<dd_http_headers>(std::move(headers));
 }
 
 TEST_CASE("dd_http_headers", "[unit][tracing][c-api]") {

@@ -32,11 +32,6 @@ bool dd_http_headers_get(
   return true;
 }
 
-void dd_http_headers_destroy(dd_http_headers_t* headers) {
-  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-  delete headers;
-}
-
 const char* dd_resource_trace_context_get_trace_id(
     const dd_resource_trace_context_t* context
 ) {
