@@ -47,9 +47,11 @@ const char* dd_resource_trace_context_get_span_id(
 const char* dd_resource_trace_context_get_parent_span_id(
     const dd_resource_trace_context_t* context
 ) {
-  return context && context->value.GetParentSpanID()
-             ? context->value.GetParentSpanID()->c_str()
-             : nullptr;
+  if (!context) {
+    return nullptr;
+  }
+  const auto& parent_span_id = context->value.GetParentSpanID();
+  return parent_span_id ? parent_span_id->c_str() : nullptr;
 }
 
 double dd_resource_trace_context_get_rule_psr(

@@ -42,8 +42,8 @@ static void extract_resource_trace_attributes(
   if (trace_context) {
     dd.trace_id = trace_context->GetTraceID();
     dd.span_id = trace_context->GetSpanID();
-    if (trace_context->GetParentSpanID()) {
-      dd.parent_span_id = *trace_context->GetParentSpanID();
+    if (const auto& parent_span_id = trace_context->GetParentSpanID()) {
+      dd.parent_span_id = *parent_span_id;
     }
     dd.rule_psr = static_cast<float>(trace_context->GetRulePSR());
   }
