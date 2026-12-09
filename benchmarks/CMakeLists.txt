@@ -121,8 +121,14 @@ if(_dd_benchmark_has_profiler)
 endif()
 list(APPEND _dd_benchmark_size_probes typical)
 
+# As for micro, an unoptimized build fails to compile under a multi-config generator
+set(_dd_size_probe_unoptimized
+    $<$<NOT:$<CONFIG:Release,RelWithDebInfo>>:WITH_DATADOG_BENCHMARKS_UNOPTIMIZED=1>
+)
+
 add_executable(size_probe_baseline size_probe/main.cpp)
 target_enable_strict_warnings(size_probe_baseline)
+target_compile_definitions(size_probe_baseline PRIVATE ${_dd_size_probe_unoptimized})
 
 # DD_BENCHMARK_SIZE_PROBES lists the name of each size probe other than the baseline,
 # with its target named size_probe_<name>
@@ -141,7 +147,10 @@ foreach(_dd_size_probe IN LISTS _dd_benchmark_size_probes)
     add_executable(${_dd_size_probe_target} size_probe/main.cpp)
     target_enable_strict_warnings(${_dd_size_probe_target})
     target_link_libraries(${_dd_size_probe_target} PRIVATE Datadog::sdk)
-    target_compile_definitions(${_dd_size_probe_target} PRIVATE WITH_SIZE_PROBE_CORE=1)
+    target_compile_definitions(${_dd_size_probe_target} PRIVATE
+        WITH_SIZE_PROBE_CORE=1
+        ${_dd_size_probe_unoptimized}
+    )
     foreach(_dd_feature IN LISTS _dd_size_probe_features)
         target_compile_definitions(${_dd_size_probe_target} PRIVATE WITH_SIZE_PROBE_${_dd_feature}=1)
     endforeach()
@@ -151,6 +160,7 @@ unset(_dd_size_probe)
 unset(_dd_size_probe_name)
 unset(_dd_size_probe_target)
 unset(_dd_size_probe_features)
+unset(_dd_size_probe_unoptimized)
 unset(_dd_benchmark_size_probes)
 
 # By default, MSVC's linker removes unreferenced functions (/OPT:REF) and folds identical
