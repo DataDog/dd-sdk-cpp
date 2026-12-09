@@ -73,9 +73,17 @@ def build_series(results: Results, env: dict[str, Any]) -> list[dict[str, Any]]:
 def upload(results: Results, callgrind: Optional[Results], dry_run: bool):
     """
     Submits `results`, from a native run, and `callgrind`, if given, from a Callgrind run
-    of the same build. Raises RuntimeError if either comes from the wrong mode, or if they
-    don't come from the same build.
+    of the same build. Raises RuntimeError if either records a failed run, if either comes
+    from the wrong mode, or if they don't come from the same build.
     """
+    # A scenario's overhead is computed from whichever runs succeeded, so with failures,
+    # it could leave out the slowest runs. Submitting it would make an incomplete result
+    # look like an ordinary one, so refuse, as compare does.
+    for name, input_results in (('RESULTS', results), ('--callgrind', callgrind)):
+        if input_results is not None and input_results.failures:
+            failed = ', '.join(sorted({f'{f["suite"]}/{f["name"]}' for f in input_results.failures}))
+            raise RuntimeError(f'{name} records {len(input_results.failures)} failed run(s) ({failed}); not uploading')
+
     if callgrind is None:
         if results.env.get('mode') != 'native':
             raise RuntimeError('the results to upload must come from a native run; pass Callgrind results with --callgrind')
