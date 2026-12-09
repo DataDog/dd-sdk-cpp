@@ -8,11 +8,13 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "datadog/api.hpp"
 #include "datadog/attribute.hpp"
+#include "datadog/network_instrumentation.hpp"
 
 struct CoreTestHarness;
 
@@ -174,6 +176,7 @@ struct CoreConfig {
   friend class impl::Core;
   friend struct impl::ImmutableContext;
   friend struct impl::CoreSubsystems;
+  friend struct ::CoreTestHarness;
 
  private:
   DiagnosticHandler diagnostic_handler{StderrDiagnosticHandler};
@@ -185,6 +188,7 @@ struct CoreConfig {
   std::string env;
   std::string application_version;
   std::string variant;
+  std::optional<FirstPartyHosts> first_party_hosts;
   BatchSize batch_size{BatchSize::Medium};
   UploadFrequency upload_frequency{UploadFrequency::Average};
   BatchProcessingLevel batch_processing_level{BatchProcessingLevel::Medium};
@@ -300,6 +304,14 @@ struct CoreConfig {
    * application that's currently running.
    */
   DATADOG_API CoreConfig& SetVariant(std::string_view value);
+
+  /**
+   * Sets the first party hosts used for network instrumentation.
+   *
+   * The config keeps its own copy of all the host entries and their strings. The caller
+   * may release `value` and its referenced data as soon as this call returns.
+   */
+  DATADOG_API CoreConfig& SetFirstPartyHosts(const FirstPartyHosts& value);
 
   /**
    * Configures the SDK's batch size, which informs how quickly it will consider a batch

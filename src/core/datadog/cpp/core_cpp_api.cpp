@@ -79,6 +79,11 @@ CoreConfig& CoreConfig::SetVariant(std::string_view value) {
   return *this;
 }
 
+CoreConfig& CoreConfig::SetFirstPartyHosts(const FirstPartyHosts& value) {
+  first_party_hosts = value;
+  return *this;
+}
+
 CoreConfig& CoreConfig::SetBatchSize(BatchSize value) {
   batch_size = value;
   return *this;

@@ -15,6 +15,8 @@
 
 #include "datadog/api.hpp"
 
+struct CoreTestHarness;
+
 namespace datadog {
 
 // Forward declarations
@@ -146,6 +148,7 @@ struct FirstPartyHosts {
   std::vector<FirstPartyHost> _hosts;
 
   friend class impl::FirstPartyHostsMatcher;
+  friend struct ::CoreTestHarness;
 };
 
 /**

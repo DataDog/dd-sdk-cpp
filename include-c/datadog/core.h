@@ -13,6 +13,7 @@
 
 #include "datadog/api.h"
 #include "datadog/attribute.h"
+#include "datadog/network_instrumentation.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -249,6 +250,16 @@ DATADOG_API void dd_core_config_set_version(
  */
 DATADOG_API void dd_core_config_set_variant(
     dd_core_config_t* config, const char* value
+);
+
+/**
+ * Sets the first party hosts used for network instrumentation.
+ *
+ * The config keeps its own copy of all the host entries and their strings. The caller
+ * may release `value` and its referenced data as soon as this call returns.
+ */
+DATADOG_API void dd_core_config_set_first_party_hosts(
+    dd_core_config_t* config, const dd_first_party_hosts_t* value
 );
 
 /**
