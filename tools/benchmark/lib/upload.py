@@ -12,7 +12,8 @@ the instrumented and baseline runs. Both sides, with every sample and the overhe
 confidence interval, stay in the results file. A scenario metric's value for one phase
 of the run, such as `usage.cpu_time`, is submitted as cpp.perf.scenario.phase_<metric>,
 tagged with `phase:<phase>`. The whole-run value keeps the plain name, so that a query
-for either never aggregates the whole run with its parts.
+for either never aggregates the whole run with its parts. Each scenario metric is also
+tagged with the scenario's parameters, as `param_<name>:<value>`.
 
 Instruction counts come from a separate results file, written by a Callgrind run of the
 same build, and are submitted with the native results' tags.
@@ -64,9 +65,14 @@ def build_series(results: Results, env: dict[str, Any]) -> list[dict[str, Any]]:
         for name, value in sorted(result['metrics'].items()):
             series.append({'metric': datadog_metric_name(result['suite'], name), 'value': value, 'tags': tags})
 
+    # A scenario's parameters set how much work it does, so tag its series with them:
+    # results with other parameters, from a --param override or a changed default, then
+    # land in separate series rather than in one that seems to change for no reason
+    params = {r['name']: r.get('params', {}) for r in results.results if r['suite'] == 'scenario'}
     for entry in results.overhead:
         if entry['suite'] == 'scenario':
-            series.extend(_scenario_series(entry, env_tags))
+            param_tags = [f'param_{key}:{value}' for key, value in sorted(params.get(entry['name'], {}).items())]
+            series.extend(_scenario_series(entry, env_tags + param_tags))
     return series
 
 
