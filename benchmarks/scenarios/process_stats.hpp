@@ -27,7 +27,9 @@ struct ProcessStats {
   double cpu_time_ns;
 
   /** The largest resident set size (on Windows, working set) the process has reached,
-   * in bytes. */
+   * in bytes, as the OS reports it. On Linux, this can miss memory that was released
+   * before the OS brought its peak up to date, so it can be lower than an earlier
+   * reading of `rss_bytes`. */
   double peak_rss_bytes;
 
   /** The current resident set size (on Windows, working set), in bytes. */
