@@ -106,7 +106,7 @@ typedef struct dd_first_party_hosts {
 
 /**
  * Borrowed view of an HTTP header used for distributed tracing. Both strings are
- * null-terminated and remain valid until the owning `dd_http_headers_t` is destroyed.
+ * null-terminated and remain valid until the owning `dd_request_trace_t` is destroyed.
  * Do not modify or free the strings.
  */
 typedef struct dd_http_header {
@@ -115,8 +115,9 @@ typedef struct dd_http_header {
 } dd_http_header_t;
 
 /**
- * Immutable collection of HTTP headers. The caller is responsible for releasing the
- * collection with `dd_http_headers_destroy()` when finished.
+ * Immutable collection of HTTP headers borrowed from a `dd_request_trace_t`. The
+ * collection and its entries remain valid until the owning request trace is destroyed.
+ * Do not free the collection or its strings.
  */
 typedef struct dd_http_headers dd_http_headers_t;
 
@@ -134,12 +135,6 @@ DATADOG_API size_t dd_http_headers_count(const dd_http_headers_t* headers);
 DATADOG_API bool dd_http_headers_get(
     const dd_http_headers_t* headers, size_t index, dd_http_header_t* out_header
 );
-
-/**
- * Frees `headers` and invalidates all borrowed views obtained from it. If `headers`
- * is NULL, has no effect.
- */
-DATADOG_API void dd_http_headers_destroy(dd_http_headers_t* headers);
 
 /**
  * Context object that must be passed to the `dd_rum_start_resource_with_trace_context`
@@ -210,7 +205,9 @@ typedef struct dd_request_trace dd_request_trace_t;
 
 /**
  * Obtains the headers that should be appended to the request with the necessary
- * distributed tracing information.
+ * distributed tracing information. The collection and its header strings are borrowed
+ * from `request_trace` and remain valid until `dd_request_trace_destroy()` is called
+ * on it. If `request_trace` is NULL, returns NULL.
  *
  * @see @ref `dd_network_adapter_t` type documentation for an usage example.
  */
