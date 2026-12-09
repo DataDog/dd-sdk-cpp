@@ -277,7 +277,7 @@ if(DD_BUILD_INSTALL)
     # its dependencies, vendored libcurl) install their license texts alongside their
     # binaries, so that licenses/ lists exactly the third-party code in each build.
     install(FILES LICENSE.md NOTICE DESTINATION .)
-    install(FILES licenses/date.txt DESTINATION licenses)
+    install(FILES licenses/date.txt licenses/uriparser.txt DESTINATION licenses)
     if(WIN32)
         # Windows builds embed a timezone mapping table generated from Unicode CLDR data
         # (see src/core/datadog/impl/core/platform/windows_timezone_mapping.hpp)

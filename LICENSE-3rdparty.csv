@@ -7,6 +7,7 @@ getopt,"https://sourceware.org/ml/newlib/2005/msg00758.html",Public domain,Copyr
 lss,"https://chromium.googlesource.com/linux-syscall-support",BSD-3-Clause,Copyright 2005-2011 Google LLC
 mini_chromium,"https://chromium.googlesource.com/chromium/mini_chromium",BSD-3-Clause,Copyright 2006-2008 The Chromium Authors
 nlohmann/json,"https://github.com/nlohmann/json",MIT,Copyright (c) 2013-2025 Niels Lohmann
+uriparser,"https://github.com/uriparser/uriparser",BSD-3-Clause,"Copyright (C) 2007, Weijia Song and Sebastian Pipping"
 Unicode CLDR,"https://github.com/unicode-org/cldr",Unicode License,"Copyright © Unicode, Inc."
 zlib,"https://zlib.net",zlib,"Copyright (C) 1995-2022 Jean-loup Gailly and Mark Adler"
 dd-win-prof,"https://github.com/DataDog/dd-win-prof",Apache-2.0,"Copyright 2025 Datadog, Inc."

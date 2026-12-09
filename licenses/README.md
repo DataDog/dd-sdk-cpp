@@ -22,6 +22,7 @@ from the source listed below at the new revision.
 | `lss.txt` | Lines 1-27 of `linux_syscall_support.h` from [lss](https://chromium.googlesource.com/linux-syscall-support) at the revision pinned in Crashpad's `DEPS` |
 | `date.txt` | Lines 4-32 of `include/date/date.h` from [date](https://github.com/HowardHinnant/date) at the tag in `cmake/deps/date.cmake` |
 | `curl.txt` | `COPYING` from [curl](https://github.com/curl/curl) at the release in `cmake/deps/libcurl.cmake` |
+| `uriparser.txt` | `COPYING.BSD-3-Clause` from [uriparser](https://github.com/uriparser/uriparser) at the release in `cmake/deps/uriparser.cmake` |
 | `unicode-cldr.txt` | `LICENSE` from [CLDR](https://github.com/unicode-org/cldr), from the branch used by `tools/generate-windows-timezone-mapping` |
 | `dd-win-prof.txt` | `LICENSE` from [dd-win-prof](https://github.com/DataDog/dd-win-prof) at the revision in `cmake/deps/dd-win-prof.cmake` |
 | `libdd-c.txt` | `LICENSE` from [libdd-c](https://github.com/DataDog/libdd-c) at the release tag fetched by dd-win-prof's `cmake/libdd-c.cmake` (at the revision above) |

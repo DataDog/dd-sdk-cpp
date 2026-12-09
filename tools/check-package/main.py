@@ -102,7 +102,7 @@ def expected_license_files(platform: str, cache: dict[str, str]) -> set[str]:
     CMakeLists.txt, cmake/crashpad.cmake, cmake/deps/libcurl.cmake, and
     cmake/deps/dd-win-prof.cmake.
     """
-    names = {"date"}
+    names = {"date", "uriparser"}
     if platform == "windows":
         names.add("unicode-cldr")
     # DD_CRASH_MODE has no effect when the Crash Reporting feature is left out
@@ -317,6 +317,9 @@ def main():
     print(f"Checking {archive_path.name} ({len(files)} files):")
     errors: list[str] = []
     required_files = COMMON_REQUIRED_FILES + REQUIRED_FILES[(platform, linkage)]
+    if not parse_cmake_bool(cache.get("DD_USE_SYSTEM_URIPARSER", "OFF")):
+        required_files.append("lib/uriparser.lib" if platform == "windows"
+                              else "lib/liburiparser.a")
     for path in required_files + sorted(license_files):
         if path in files:
             print(f"- OK: {path}")
