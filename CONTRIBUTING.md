@@ -82,23 +82,25 @@ ctest --test-dir build
 
 ### Running benchmarks
 
-The benchmarks measure what the SDK and each of its features cost an application. They only give meaningful results in an optimized build of a static SDK, with every feature and without sanitizers, asserts, or coverage, so they use a build directory of their own, configured with `DD_BUILD_BENCHMARKS` (which can't be combined with `DD_DEVELOPMENT` or `DD_BUILD_SHARED`):
+The benchmarks measure what the SDK and each of its features cost an application. They only give meaningful results in an optimized build of a static SDK, with every feature and without sanitizers, asserts, coverage, or link-time optimization, so they use a build directory of their own, configured with `DD_BUILD_BENCHMARKS` (which can't be combined with `DD_DEVELOPMENT` or `DD_BUILD_SHARED`):
 
 ```
 cmake -DCMAKE_BUILD_TYPE=Release -DDD_BUILD_BENCHMARKS=ON -S . -B build-bench
 cmake --build build-bench
 ```
 
-This builds two kinds of benchmark into `build-bench/benchmarks/`:
+This builds three kinds of benchmark into `build-bench/benchmarks/`:
 
 - `micro` runs [Google Benchmark](https://github.com/google/benchmark) microbenchmarks of SDK operations. Besides timings, it counts the calls to `operator new` and the bytes allocated per iteration, and the peak heap usage, on every thread.
 - `scenarios` is a small app with one scenario per feature (`logging`, `rum`, `crash_reporting`, and `profiling` in builds with the dd-win-prof profiler), plus `typical`, which uses the typical set of features together. It runs one scenario per process, either instrumented, with only that scenario's features registered, or with `--baseline`, which runs the same code without initializing the SDK or calling it. The difference between the two runs' CPU time, resident memory, and thread count is the features' cost. CPU time is reported for the whole run, and separately for each phase: starting the SDK, using it, and stopping it. Resident memory is reported at the end of starting and of using the SDK, along with its peak. Each run keeps going for 5 seconds after its workload (`idle_ms`), so that the SDK's background work is included. Uploads are left for the SDK's `Stop()`, so a run fails if its workload and idle period together last more than 9 seconds, after which the SDK could have started uploading.
+- `size_probe_*` are builds of one minimal program: `size_probe_baseline` without the SDK, `size_probe_core` with Core alone, and one with each feature and with the typical features. The difference between each one's stripped size and the baseline's is the size that those features add to an executable.
 
 `tools/benchmark/main.py` runs them and writes the results to a JSON file, under `build-bench/benchmark-results/` by default. It only needs a stock Python 3.12+:
 
 ```
 python3 tools/benchmark/main.py micro       # microbenchmarks
 python3 tools/benchmark/main.py scenarios   # scenario benchmarks, against a local stub intake
+python3 tools/benchmark/main.py size        # binary size
 python3 tools/benchmark/main.py run         # all of the above, into one file
 ```
 
@@ -115,9 +117,9 @@ python3 tools/benchmark/main.py compare --base base.json --head head.json \
     --callgrind-base base-callgrind.json --callgrind-head head-callgrind.json --threshold 0.03
 ```
 
-`compare` prints the change in every metric. It exits with a nonzero status if either revision's results record a failed run, or if a gated metric increased by more than the threshold: by default, instruction and allocation counts, since timings vary too much between runs to gate on. A microbenchmark is gated on its result, and a scenario on its overhead, since its baseline run executes no SDK code. A benchmark present in only one of the files is reported, not treated as a failure, and so is a scenario that ran with different parameters in each, since it did different work. `compare` refuses to compare a native results file with a Callgrind one, and each Callgrind file must come from the same commit, build configuration, compiler, and platform as its native counterpart.
+`compare` prints the change in every metric. It exits with a nonzero status if either revision's results record a failed run, or if a gated metric increased by more than the threshold: by default, instruction and allocation counts and binary size, since timings vary too much between runs to gate on. A microbenchmark or size probe is gated on its result, and a scenario on its overhead, since its baseline run executes no SDK code. A benchmark present in only one of the files is reported, not treated as a failure, and so is a scenario that ran with different parameters in each, since it did different work. `compare` refuses to compare a native results file with a Callgrind one, and each Callgrind file must come from the same commit, build configuration, compiler, and platform as its native counterpart.
 
-`upload` submits results to Datadog as `cpp.perf.*` metrics. For a scenario, it submits only the overhead (the difference between the instrumented and baseline medians). CPU time for the whole run is `cpp.perf.scenario.cpu_time`, and for each phase is `cpp.perf.scenario.phase_cpu_time`, tagged with the phase (`startup`, `usage`, or `shutdown`). Every metric is tagged with the benchmark or scenario, and the platform, architecture, build configuration, SDK version, and branch. A scenario's metrics are also tagged with its parameters, such as `param_count:1000`, so that runs with different parameters land in separate series. It requires the dependencies that `cmake --build build-bench --target benchmark-venv` installs, and an API key for the destination org in `DD_API_KEY`. `--dry-run` prints the metrics instead. `upload` takes the results of a native run, and optionally, with `--callgrind`, the results of a Callgrind run, whose instruction counts it submits too. The two must come from the same commit, build configuration, compiler, and platform, and `upload` refuses either if it records a failed run:
+`upload` submits results to Datadog as `cpp.perf.*` metrics. For a scenario, it submits only the overhead (the difference between the instrumented and baseline medians). CPU time for the whole run is `cpp.perf.scenario.cpu_time`, and for each phase is `cpp.perf.scenario.phase_cpu_time`, tagged with the phase (`startup`, `usage`, or `shutdown`). Every metric is tagged with the benchmark, scenario, or size probe, and the platform, architecture, build configuration, SDK version, and branch. A scenario's metrics are also tagged with its parameters, such as `param_count:1000`, so that runs with different parameters land in separate series. It requires the dependencies that `cmake --build build-bench --target benchmark-venv` installs, and an API key for the destination org in `DD_API_KEY`. `--dry-run` prints the metrics instead. `upload` takes the results of a native run, and optionally, with `--callgrind`, the results of a Callgrind run, whose instruction counts it submits too. The two must come from the same commit, build configuration, compiler, and platform, and `upload` refuses either if it records a failed run:
 
 ```
 DD_API_KEY=... tools/benchmark/.venv/bin/python tools/benchmark/main.py upload build-bench/benchmark-results/run-<time>.json --callgrind build-bench/benchmark-results/run-callgrind-<time>.json

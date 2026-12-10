@@ -46,8 +46,8 @@ if(DD_PROFILER_IMPL STREQUAL "dd-win-prof")
     )
 endif()
 
-# The features of a typical application, which the `typical` scenario uses. Each is the
-# name of a DD_FEATURE_* option.
+# The features of a typical application, which the `typical` scenario and the
+# size_probe_typical executable use. Each is the name of a DD_FEATURE_* option.
 set(_dd_benchmark_typical_features LOGGING RUM CRASH_REPORTING)
 
 # Profiling only does real work with the dd-win-prof profiler; elsewhere it's a stub,
@@ -112,9 +112,87 @@ if(WIN32)
     target_link_libraries(scenarios PRIVATE shell32 psapi)
 endif()
 
+# Builds of the same minimal program (see size_probe/main.cpp), whose stripped sizes,
+# compared with size_probe_baseline's, give the size that the SDK adds to an executable:
+# with Core alone, with each feature, and with the typical features
+set(_dd_benchmark_size_probes core LOGGING RUM CRASH_REPORTING)
+if(_dd_benchmark_has_profiler)
+    list(APPEND _dd_benchmark_size_probes PROFILING)
+endif()
+list(APPEND _dd_benchmark_size_probes typical)
+
+# As for micro, an unoptimized build fails to compile under a multi-config generator
+set(_dd_size_probe_unoptimized
+    $<$<NOT:$<CONFIG:Release,RelWithDebInfo>>:WITH_DATADOG_BENCHMARKS_UNOPTIMIZED=1>
+)
+
+add_executable(size_probe_baseline size_probe/main.cpp)
+target_enable_strict_warnings(size_probe_baseline)
+target_compile_definitions(size_probe_baseline PRIVATE ${_dd_size_probe_unoptimized})
+
+# DD_BENCHMARK_SIZE_PROBES lists the name of each size probe other than the baseline,
+# with its target named size_probe_<name>
+set(DD_BENCHMARK_SIZE_PROBES)
+foreach(_dd_size_probe IN LISTS _dd_benchmark_size_probes)
+    if(_dd_size_probe STREQUAL "core")
+        set(_dd_size_probe_features)
+    elseif(_dd_size_probe STREQUAL "typical")
+        set(_dd_size_probe_features ${_dd_benchmark_typical_features})
+    else()
+        set(_dd_size_probe_features ${_dd_size_probe})
+    endif()
+
+    string(TOLOWER "${_dd_size_probe}" _dd_size_probe_name)
+    set(_dd_size_probe_target size_probe_${_dd_size_probe_name})
+    add_executable(${_dd_size_probe_target} size_probe/main.cpp)
+    target_enable_strict_warnings(${_dd_size_probe_target})
+    target_link_libraries(${_dd_size_probe_target} PRIVATE Datadog::sdk)
+    target_compile_definitions(${_dd_size_probe_target} PRIVATE
+        WITH_SIZE_PROBE_CORE=1
+        ${_dd_size_probe_unoptimized}
+    )
+    foreach(_dd_feature IN LISTS _dd_size_probe_features)
+        target_compile_definitions(${_dd_size_probe_target} PRIVATE WITH_SIZE_PROBE_${_dd_feature}=1)
+    endforeach()
+    list(APPEND DD_BENCHMARK_SIZE_PROBES ${_dd_size_probe_name})
+endforeach()
+unset(_dd_size_probe)
+unset(_dd_size_probe_name)
+unset(_dd_size_probe_target)
+unset(_dd_size_probe_features)
+unset(_dd_size_probe_unoptimized)
+unset(_dd_benchmark_size_probes)
+
+# By default, MSVC's linker removes unreferenced functions (/OPT:REF) and folds identical
+# ones (/OPT:ICF) in a Release build, where /O2 puts each function in its own section
+# (/Gy). It also links a RelWithDebInfo build incrementally, which pads the executable
+# by an amount that depends on earlier builds. Turn all three off for the size probes,
+# so that, as with the GNU and Apple linkers' defaults, each probe keeps every function
+# in the SDK object files it links, and its size doesn't depend on build history.
+if(MSVC)
+    foreach(_dd_size_probe IN LISTS DD_BENCHMARK_SIZE_PROBES ITEMS baseline)
+        target_link_options(size_probe_${_dd_size_probe} PRIVATE
+            /INCREMENTAL:NO /OPT:NOREF /OPT:NOICF
+        )
+    endforeach()
+    unset(_dd_size_probe)
+endif()
+
 # Describe this build for tools/benchmark: where each benchmark binary is, and the
 # details that results are tagged with. With a multi-config generator, each
 # configuration gets its own manifest.
+set(_dd_size_probes_json "\"baseline\": \"$<TARGET_FILE:size_probe_baseline>\"")
+foreach(_dd_size_probe IN LISTS DD_BENCHMARK_SIZE_PROBES)
+    string(APPEND _dd_size_probes_json
+        ", \"${_dd_size_probe}\": \"$<TARGET_FILE:size_probe_${_dd_size_probe}>\"")
+endforeach()
+
+# Record no strip tool, rather than CMake's "-NOTFOUND" value, when there's none to use
+# (only under MSVC, which the top-level CMakeLists.txt allows to have none)
+set(_dd_benchmark_strip "")
+if(CMAKE_STRIP)
+    set(_dd_benchmark_strip "${CMAKE_STRIP}")
+endif()
 file(GENERATE
     OUTPUT "${CMAKE_BINARY_DIR}/benchmarks/manifest-$<CONFIG>.json"
     CONTENT "{
@@ -125,10 +203,15 @@ file(GENERATE
   \"system\": \"${CMAKE_SYSTEM_NAME}\",
   \"processor\": \"${CMAKE_SYSTEM_PROCESSOR}\",
   \"compiler\": \"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\",
+  \"strip\": \"${_dd_benchmark_strip}\",
   \"micro\": \"$<TARGET_FILE:micro>\",
-  \"scenarios\": \"$<TARGET_FILE:scenarios>\"
+  \"scenarios\": \"$<TARGET_FILE:scenarios>\",
+  \"size_probes\": {${_dd_size_probes_json}}
 }
 "
 )
+unset(_dd_size_probe)
+unset(_dd_size_probes_json)
+unset(_dd_benchmark_strip)
 
 include(${DD_SDK_ROOT_DIR}/cmake/benchmark.cmake)

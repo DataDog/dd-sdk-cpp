@@ -5,7 +5,8 @@
 # Copyright 2025-Present Datadog, Inc.
 """
 The metrics that benchmark results contain. Each result belongs to a suite: 'micro'
-(Google Benchmark microbenchmarks) or 'scenario' (scenarios binary).
+(Google Benchmark microbenchmarks), 'scenario' (scenarios binary), or 'size' (the
+binary size that the SDK adds).
 
 A scenario metric named `phase.metric`, such as `usage.cpu_time`, is the amount of
 `metric` used during one phase of the run: 'startup', 'usage', or 'shutdown'. Readings
@@ -22,8 +23,8 @@ class MetricInfo:
     description: str
 
     # Whether the metric is stable enough across runs on the same machine to gate on by
-    # default: instruction and allocation counts, but not timings or other
-    # measurements that depend on scheduling
+    # default: instruction and allocation counts and binary size, but not timings or
+    # other measurements that depend on scheduling
     deterministic: bool = False
 
 
@@ -45,6 +46,8 @@ METRICS: dict[str, MetricInfo] = {
     'create_time': MetricInfo('ns', 'Time Core::Create() and feature registration block the caller'),
     'start_time': MetricInfo('ns', 'Time Core::Start() blocks the caller'),
     'stop_time': MetricInfo('ns', 'Time Core::Stop() blocks the caller'),
+    # size
+    'binary_size': MetricInfo('bytes', 'Stripped size that the SDK, with some set of features, adds to an executable', True),
 }
 
 
@@ -66,6 +69,8 @@ def datadog_metric_name(suite: str, metric: str) -> str:
     Returns the name under which a metric is uploaded to Datadog. `metric` must not
     include a phase (see upload.py).
     """
+    if suite == 'size':
+        return f'cpp.perf.{metric}'
     return f'cpp.perf.{suite}.{metric}'
 
 
