@@ -111,3 +111,24 @@ if(WIN32)
     # CommandLineToArgvW and GetProcessMemoryInfo
     target_link_libraries(scenarios PRIVATE shell32 psapi)
 endif()
+
+# Describe this build for tools/benchmark: where each benchmark binary is, and the
+# details that results are tagged with. With a multi-config generator, each
+# configuration gets its own manifest.
+file(GENERATE
+    OUTPUT "${CMAKE_BINARY_DIR}/benchmarks/manifest-$<CONFIG>.json"
+    CONTENT "{
+  \"format\": 1,
+  \"sdk_version\": \"${ddsdkcpp_VERSION}\",
+  \"build_config\": \"$<CONFIG>\",
+  \"source_dir\": \"${DD_SDK_ROOT_DIR}\",
+  \"system\": \"${CMAKE_SYSTEM_NAME}\",
+  \"processor\": \"${CMAKE_SYSTEM_PROCESSOR}\",
+  \"compiler\": \"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\",
+  \"micro\": \"$<TARGET_FILE:micro>\",
+  \"scenarios\": \"$<TARGET_FILE:scenarios>\"
+}
+"
+)
+
+include(${DD_SDK_ROOT_DIR}/cmake/benchmark.cmake)
