@@ -108,6 +108,15 @@ The `scenarios` subcommand alternates baseline and instrumented runs, 5 of each 
 
 On Linux, `--callgrind` counts instructions under [Callgrind](https://valgrind.org/docs/manual/cl-manual.html), on every thread, instead of measuring natively: per iteration for each microbenchmark, and per phase for each scenario run. Instruction counts vary far less between runs than timings do, which makes them suitable for detecting regressions. Valgrind distorts every other measurement, so a Callgrind run records only instruction counts, in a results file of its own, with `"mode": "callgrind"` in its `env`. Valgrind also slows the process down many times over, so each scenario runs a smaller workload with no idle period (its Callgrind defaults, which `--param` still overrides), and once on each side by default, since its counts barely vary. It requires `valgrind` on the `PATH`, and the Valgrind headers at build time.
 
+To check a change for regressions, run the same subcommand on both revisions, then compare the results. To compare instruction counts too, run it with `--callgrind` on both revisions as well, and pass those results with `--callgrind-base` and `--callgrind-head`:
+
+```
+python3 tools/benchmark/main.py compare --base base.json --head head.json \
+    --callgrind-base base-callgrind.json --callgrind-head head-callgrind.json --threshold 0.03
+```
+
+`compare` prints the change in every metric. It exits with a nonzero status if either revision's results record a failed run, or if a gated metric increased by more than the threshold: by default, instruction and allocation counts, since timings vary too much between runs to gate on. A microbenchmark is gated on its result, and a scenario on its overhead, since its baseline run executes no SDK code. A benchmark present in only one of the files is reported, not treated as a failure, and so is a scenario that ran with different parameters in each, since it did different work. `compare` refuses to compare a native results file with a Callgrind one, and each Callgrind file must come from the same commit, build configuration, compiler, and platform as its native counterpart.
+
 ### Developing benchmarks
 
 `benchmarks/` has two kinds of benchmark, which answer different questions:

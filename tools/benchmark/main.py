@@ -8,12 +8,13 @@
 benchmark
 Usage: python3 tools/benchmark/main.py <subcommand> [options]
 
-Runs dd-sdk-cpp's benchmarks from a build configured with -DDD_BUILD_BENCHMARKS=ON.
-Subcommands:
+Runs dd-sdk-cpp's benchmarks from a build configured with -DDD_BUILD_BENCHMARKS=ON, and
+compares their results. Subcommands:
 
   micro      Run the Google Benchmark microbenchmarks, natively or under Callgrind
   scenarios  Run the scenario benchmarks, with and without the SDK, against a stub intake
   run        Run micro and scenarios, into one results file
+  compare    Compare two results files, failing if a gated metric regressed
 
 Run any subcommand with --help for its options. See "Running benchmarks" in
 CONTRIBUTING.md.
@@ -28,9 +29,10 @@ from typing import Optional
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from lib.build import Build, describe_environment, load_build  # noqa: E402
-from lib.metrics import format_value  # noqa: E402
+from lib.compare import compare, compare_with_callgrind  # noqa: E402
+from lib.metrics import DEFAULT_GATED_METRICS, format_value  # noqa: E402
 from lib.micro import run_callgrind, run_native  # noqa: E402
-from lib.results import Results, save_results  # noqa: E402
+from lib.results import Results, load_results, save_results  # noqa: E402
 from lib.scenarios import list_scenarios, run_scenarios  # noqa: E402
 
 
@@ -163,9 +165,19 @@ def main(argv: Optional[list[str]] = None) -> int:
     _add_micro_args(run)
     _add_scenario_args(run)
 
+    compare_parser = subparsers.add_parser('compare', help='compare two results files')
+    compare_parser.add_argument('--base', required=True, help='results file to compare against')
+    compare_parser.add_argument('--head', required=True, help='results file to check')
+    compare_parser.add_argument('--callgrind-base', metavar='RESULTS', help='Callgrind results from the same build as --base, to compare too')
+    compare_parser.add_argument('--callgrind-head', metavar='RESULTS', help='Callgrind results from the same build as --head, to compare too')
+    compare_parser.add_argument('--threshold', type=float, default=0.05, help='largest allowed increase of a gated metric, as a fraction, e.g. 0.03 for 3%% (default: 0.05)')
+    compare_parser.add_argument('--gate', action='append', metavar='METRIC', help=f'gate on this metric (repeatable; default: {", ".join(DEFAULT_GATED_METRICS)})')
+
     args = parser.parse_args(argv)
     if args.command == 'run':
         args.micro_args = []
+    if args.command == 'compare' and (args.callgrind_base is None) != (args.callgrind_head is None):
+        compare_parser.error('--callgrind-base and --callgrind-head must be given together')
 
     # Under Callgrind, each benchmark runs with a command line of its own, so extra
     # arguments couldn't be passed along; reject them rather than ignore them
@@ -175,6 +187,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         if args.command in ('micro', 'scenarios', 'run'):
             return _run_suites(args)
+        if args.command == 'compare':
+            gated = set(args.gate or DEFAULT_GATED_METRICS)
+            base = load_results(args.base)
+            head = load_results(args.head)
+            if args.callgrind_base:
+                callgrind_base = load_results(args.callgrind_base)
+                callgrind_head = load_results(args.callgrind_head)
+                passed = compare_with_callgrind(base, head, callgrind_base, callgrind_head, args.threshold, gated)
+            else:
+                passed = compare(base, head, args.threshold, gated)
+            return 0 if passed else 1
     except RuntimeError as e:
         print(f'error: {e}', file=sys.stderr)
         return 2

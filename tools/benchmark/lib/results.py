@@ -4,7 +4,7 @@
 # This product includes software developed at Datadog (https://www.datadoghq.com/).
 # Copyright 2025-Present Datadog, Inc.
 """
-The results file that every tools/benchmark subcommand writes:
+The results file that every tools/benchmark subcommand writes, and that compare reads:
 
     {
       "format": 1,
@@ -27,7 +27,8 @@ The results file that every tools/benchmark subcommand writes:
 `env.mode` is "native", or "callgrind" when the benchmarks ran under Callgrind, in which
 case results hold only instruction counts. `run` is "baseline" or "instrumented" for
 scenarios, and null for other suites. A
-scenario's `metrics` hold the median of its `samples`. Durations are in nanoseconds and
+scenario's `metrics` hold the median of its `samples`, as do a microbenchmark's when it
+ran more than once (with --benchmark_repetitions). Durations are in nanoseconds and
 sizes in bytes.
 """
 import json
@@ -36,6 +37,11 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 FORMAT_VERSION = 1
+
+# Details of the environment that a Callgrind results file must share with the native one
+# it's used with, so that both describe the same build of the same revision. The machine
+# may differ, since instruction counts don't depend on it.
+SAME_BUILD_ENV = ('git_commit', 'build_config', 'sdk_version', 'compiler', 'platform', 'arch')
 
 
 @dataclass
@@ -79,3 +85,22 @@ def load_results(path: str) -> Results:
     if data.get('format') != FORMAT_VERSION:
         raise RuntimeError(f'{path}: unsupported results format {data.get("format")!r}')
     return Results(data['env'], data['results'], data.get('overhead', []), data.get('failures', []))
+
+
+def check_same_build(native: 'Results', callgrind: 'Results', native_name: str, callgrind_name: str):
+    """
+    Raises RuntimeError unless `native` comes from a native run and `callgrind` from a
+    Callgrind run of the same build. `native_name` and `callgrind_name` identify the two
+    files in the error, e.g. by the command-line arguments that named them.
+    """
+    if native.env.get('mode') != 'native':
+        raise RuntimeError(f'{native_name} must come from a native run')
+    if callgrind.env.get('mode') != 'callgrind':
+        raise RuntimeError(f'{callgrind_name} must come from a Callgrind run')
+    if native.env.get('git_commit', 'unknown') == 'unknown':
+        raise RuntimeError(f'{native_name} has no commit, so it can\'t be matched with {callgrind_name}')
+
+    mismatches = [key for key in SAME_BUILD_ENV if native.env.get(key) != callgrind.env.get(key)]
+    if mismatches:
+        details = ', '.join(f'{key} {native.env.get(key)!r} != {callgrind.env.get(key)!r}' for key in mismatches)
+        raise RuntimeError(f'{callgrind_name} comes from a different build than {native_name}: {details}')
