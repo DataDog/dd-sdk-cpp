@@ -32,6 +32,11 @@ if(DATADOG_BUILT_WITH_DD_HTTP_USE_SYSTEM_LIBCURL)
     find_dependency(CURL REQUIRED)
 endif()
 
+set(DATADOG_BUILT_WITH_DD_USE_SYSTEM_URIPARSER @DD_USE_SYSTEM_URIPARSER@)
+if(DATADOG_BUILT_WITH_DD_USE_SYSTEM_URIPARSER)
+    find_dependency(uriparser CONFIG REQUIRED)
+endif()
+
 # If the SDK was built with Crashpad support, include CrashpadConfig.cmake, ensuring
 # that crashpad::client and crashpad::handler targets are defined. DD_CRASH_MODE has no
 # effect when the Crash Reporting feature is left out of the build, so in that case no
