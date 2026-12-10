@@ -4,7 +4,8 @@
 # This product includes software developed at Datadog (https://www.datadoghq.com/).
 # Copyright 2025-Present Datadog, Inc.
 """
-The results file that every tools/benchmark subcommand writes, and that compare reads:
+The results file that every tools/benchmark subcommand writes, and that compare and
+upload read:
 
     {
       "format": 1,
