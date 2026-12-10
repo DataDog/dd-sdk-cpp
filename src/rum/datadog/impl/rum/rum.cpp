@@ -54,15 +54,17 @@ std::optional<Report> Rum::UploadThread_PrepareReport(
   // TODO(RUM-12242): If necessary to prevent the creation of microsessions on the
   // backend, filter out events for synthetic views created on launch
 
-  // Data is sent to RUM intake, as a JSON-serialized array of various RUM event payload
-  // types (e.g. RumViewEvent, RumResourceEvent, etc.)
-  builder.Reset("/api/v2/rum", "application/json");
+  // Data is sent to RUM intake as newline-delimited JSON: one serialized RUM event
+  // payload (e.g. RumViewEvent, RumResourceEvent) per line
+  builder.Reset("/api/v2/rum", "text/plain;charset=UTF-8");
   builder.AddQueryParam_ddsource();
 
-  // Prepare a TLVBatchWriter which will stream the contents of the batch file, treating
-  // each event block as a JSON object and concatenating those values into a JSON array
-  // on the fly as the request body is built
-  return Report{builder.GetUrl(), builder.GetHeaders(), TLVBatchWriter{reader}};
+  // Prepare a TLVBatchWriter which will stream the contents of the batch file, writing
+  // each event block on its own line as the request body is built. Each event is
+  // minified JSON, which escapes any newlines within strings, so it fits on one line.
+  return Report{
+      builder.GetUrl(), builder.GetHeaders(), TLVBatchWriter{reader, "", "\n", ""}
+  };
 }
 
 std::optional<std::function<void(const FeatureMessage&)>> Rum::MakeMessageHandler() {
