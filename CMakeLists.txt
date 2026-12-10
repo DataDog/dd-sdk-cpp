@@ -72,6 +72,7 @@ option(DD_FEATURE_PROFILING "Build the Profiling feature" ON)
 option(DD_BUILD_EXAMPLES "Build examples" ${DD_DEVELOPMENT})
 option(DD_BUILD_TESTING "Build tests" ${DD_DEVELOPMENT})
 option(DD_BUILD_TOOLS "Build optional utilities from C++ source within tools/" ${DD_DEVELOPMENT})
+option(DD_BUILD_BENCHMARKS "Build the microbenchmarks in benchmarks/ (requires an optimized build, without sanitizers, asserts, or coverage)" OFF)
 option(DD_BUILD_INSTALL "Enable install targets" ${PROJECT_IS_TOP_LEVEL})
 option(DD_BUILD_PACKAGE "Enable package targets and build required tools" ${PROJECT_IS_TOP_LEVEL})
 option(DD_ENABLE_GIT_REVISION_INFO "Stamp the build with the git branch name, commit sha, and blob hash of src/ (incl. pending changes) computed at configure-time" OFF)
@@ -100,6 +101,28 @@ foreach(_dd_feature LOGGING RUM CRASH_REPORTING PROFILING)
         message(FATAL_ERROR "DD_BUILD_TESTING requires every feature, but DD_FEATURE_${_dd_feature} is OFF: disable DD_BUILD_TESTING")
     endif()
 endforeach()
+
+# Benchmark results are only meaningful for the code that ships, so the benchmarks can't
+# be built with instrumentation that changes how the SDK runs, or without optimization.
+# With a multi-config generator, the build type is chosen at build time, so
+# benchmarks/CMakeLists.txt makes an unoptimized build of them fail to compile instead.
+if(DD_BUILD_BENCHMARKS)
+    if(NOT DD_ENABLE_SANITIZERS STREQUAL "")
+        message(FATAL_ERROR "DD_BUILD_BENCHMARKS can't be combined with sanitizers (DD_ENABLE_SANITIZERS='${DD_ENABLE_SANITIZERS}'): configure with -DDD_ENABLE_SANITIZERS=")
+    endif()
+    if(DD_ENABLE_ASSERTS)
+        message(FATAL_ERROR "DD_BUILD_BENCHMARKS can't be combined with DD_ENABLE_ASSERTS")
+    endif()
+    if(DD_ENABLE_COVERAGE)
+        message(FATAL_ERROR "DD_BUILD_BENCHMARKS can't be combined with DD_ENABLE_COVERAGE")
+    endif()
+    if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
+        message(FATAL_ERROR "DD_BUILD_BENCHMARKS requires CMAKE_BUILD_TYPE to be Release or RelWithDebInfo (got '${CMAKE_BUILD_TYPE}')")
+    endif()
+    if(NOT DD_FEATURE_LOGGING)
+        message(FATAL_ERROR "DD_BUILD_BENCHMARKS requires DD_FEATURE_LOGGING")
+    endif()
+endif()
 
 # DD_PROFILER_IMPL (internal) is the profiler implementation in use: "dd-win-prof" or
 # "none". Profiling only exists on Windows x64, so on other platforms the
@@ -224,6 +247,11 @@ endif()
 if(DD_BUILD_TESTING)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+# If configured to build benchmarks, include benchmarks/ in the build
+if(DD_BUILD_BENCHMARKS)
+    add_subdirectory(benchmarks)
 endif()
 
 # 'check-all' is a convenience target that runs every local check that a change to SDK
