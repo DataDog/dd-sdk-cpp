@@ -11,7 +11,7 @@ Usage: python3 tools/benchmark/main.py <subcommand> [options]
 Runs dd-sdk-cpp's benchmarks from a build configured with -DDD_BUILD_BENCHMARKS=ON.
 Subcommands:
 
-  micro      Run the Google Benchmark microbenchmarks
+  micro      Run the Google Benchmark microbenchmarks, natively or under Callgrind
   scenarios  Run the scenario benchmarks, with and without the SDK, against a stub intake
   run        Run micro and scenarios, into one results file
 
@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from lib.build import Build, describe_environment, load_build  # noqa: E402
 from lib.metrics import format_value  # noqa: E402
-from lib.micro import run_native  # noqa: E402
+from lib.micro import run_callgrind, run_native  # noqa: E402
 from lib.results import Results, save_results  # noqa: E402
 from lib.scenarios import list_scenarios, run_scenarios  # noqa: E402
 
@@ -38,11 +38,14 @@ def _add_build_args(parser: argparse.ArgumentParser):
     parser.add_argument('--build', default='build-bench', help='CMake build directory (default: build-bench)')
     parser.add_argument('--config', help='configuration to use, for a multi-config build')
     parser.add_argument('--branch', help='branch to tag results with (default: the branch checked out)')
-    parser.add_argument('--out', help='results file to write (default: <build>/benchmark-results/<subcommand>-<time>.json)')
+    parser.add_argument('--out', help='results file to write (default: <build>/benchmark-results/<subcommand>[-callgrind]-<time>.json)')
+    parser.add_argument('--callgrind', action='store_true', help='count instructions under Callgrind instead of measuring natively (Linux only)')
 
 
 def _add_micro_args(parser: argparse.ArgumentParser):
     parser.add_argument('--filter', help='run only the microbenchmarks matching this regex')
+    parser.add_argument('--iterations', type=int, default=10, help='iterations per benchmark under Callgrind (default: 10)')
+    parser.add_argument('--jobs', type=int, default=os.cpu_count() or 1, help='benchmarks to run at once under Callgrind (default: CPU count)')
 
 
 def _positive_int(text: str) -> int:
@@ -60,7 +63,7 @@ def _positive_int(text: str) -> int:
 def _add_scenario_args(parser: argparse.ArgumentParser):
     parser.add_argument('--scenario', action='append', help='run only this scenario (repeatable; default: all)')
     parser.add_argument('--param', action='append', default=[], metavar='SCENARIO.KEY=VALUE', help='override a scenario parameter (repeatable)')
-    parser.add_argument('--reps', type=_positive_int, default=5, help='runs of each scenario on each side (default: 5)')
+    parser.add_argument('--reps', type=_positive_int, help='runs of each scenario on each side (default: 5, or 1 under Callgrind)')
     parser.add_argument('--timeout', type=float, default=120.0, help='seconds before a run is killed (default: 120)')
 
 
@@ -77,7 +80,10 @@ def _parse_params(params: list[str]) -> dict[str, list[str]]:
 def _run_micro(build: Build, args: argparse.Namespace, results: Results):
     micro = build.binary('micro')
     assert micro
-    run_native(micro, args.filter, args.micro_args, results)
+    if args.callgrind:
+        run_callgrind(micro, args.filter, args.iterations, args.jobs, results)
+    else:
+        run_native(micro, args.filter, args.micro_args, results)
 
 
 def _run_scenarios(build: Build, args: argparse.Namespace, results: Results):
@@ -90,8 +96,11 @@ def _run_scenarios(build: Build, args: argparse.Namespace, results: Results):
     unknown += [s for s in params if s not in available]
     if unknown:
         sys.exit(f'error: unknown scenario(s) {", ".join(unknown)}; available: {", ".join(available)}')
-    print(f'Running {len(scenarios)} scenario(s), {args.reps} rep(s) per side', flush=True)
-    run_scenarios(binary, scenarios, params, args.reps, args.timeout, results)
+    # Instruction counts barely vary between runs, so one run per side is enough
+    reps = args.reps if args.reps is not None else (1 if args.callgrind else 5)
+    mode = ' under Callgrind' if args.callgrind else ''
+    print(f'Running {len(scenarios)} scenario(s){mode}, {reps} rep(s) per side', flush=True)
+    run_scenarios(binary, scenarios, params, reps, args.timeout, args.callgrind, results)
 
 
 def _print_summary(results: Results):
@@ -112,21 +121,22 @@ def _print_summary(results: Results):
         print(f'FAILED {failure["suite"]}/{failure["name"]}{run}: {failure["error"]}')
 
 
-def _default_out(build_dir: str, subcommand: str) -> str:
+def _default_out(build_dir: str, subcommand: str, callgrind: bool) -> str:
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
-    return os.path.join(build_dir, 'benchmark-results', f'{subcommand}-{stamp}.json')
+    mode = '-callgrind' if callgrind else ''
+    return os.path.join(build_dir, 'benchmark-results', f'{subcommand}{mode}-{stamp}.json')
 
 
 def _run_suites(args: argparse.Namespace) -> int:
     build = load_build(args.build, args.config)
-    results = Results(env=describe_environment(build, args.branch))
+    results = Results(env=describe_environment(build, args.branch, args.callgrind))
 
     if args.command in ('micro', 'run'):
         _run_micro(build, args, results)
     if args.command in ('scenarios', 'run'):
         _run_scenarios(build, args, results)
 
-    out = args.out or _default_out(args.build, args.command)
+    out = args.out or _default_out(args.build, args.command, args.callgrind)
     save_results(results, out)
     _print_summary(results)
     print(f'\nWrote {out}')
@@ -156,6 +166,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.command == 'run':
         args.micro_args = []
+
+    # Under Callgrind, each benchmark runs with a command line of its own, so extra
+    # arguments couldn't be passed along; reject them rather than ignore them
+    if args.command == 'micro' and args.callgrind and args.micro_args:
+        micro.error('extra Google Benchmark arguments are not supported with --callgrind; use --filter and --iterations')
 
     try:
         if args.command in ('micro', 'scenarios', 'run'):

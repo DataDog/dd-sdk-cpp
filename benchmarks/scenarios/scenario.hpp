@@ -72,13 +72,16 @@ struct ScenarioContext {
  * A named workload, and the features it registers. `workload` makes the scenario's SDK
  * calls; it runs while the SDK is started, between the startup and shutdown phases.
  * `default_params` lists every parameter that the workload reads, in addition to
- * COMMON_PARAMS.
+ * COMMON_PARAMS. `callgrind_params` replaces some of those defaults when the scenario
+ * runs under Callgrind (see COMMON_CALLGRIND_PARAMS); it may only name parameters that
+ * `default_params` or COMMON_PARAMS define.
  */
 struct Scenario {
   const char* name;
   const char* description;
   FeatureSet features;
   std::map<std::string, int64_t> default_params;
+  std::map<std::string, int64_t> callgrind_params;
   void (*workload)(Sdk& sdk, const ScenarioContext& ctx);
 };
 
@@ -90,6 +93,15 @@ struct Scenario {
  * of the usage phase (see RunScenario() in run.hpp), or the run fails.
  */
 inline const std::map<std::string, int64_t> COMMON_PARAMS{{"idle_ms", 5000}};
+
+/**
+ * Defaults that replace those of COMMON_PARAMS when a scenario runs under Callgrind,
+ * which counts the instructions that each phase executes. Valgrind runs the process
+ * many times slower, so a scenario's workload has to be smaller to finish within the
+ * usage phase's limit. The idle period is skipped: the SDK's work while idle depends on
+ * how much time passes, so it would make instruction counts vary between runs.
+ */
+inline const std::map<std::string, int64_t> COMMON_CALLGRIND_PARAMS{{"idle_ms", 0}};
 
 /**
  * Returns every scenario that this binary can run.
