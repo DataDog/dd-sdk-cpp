@@ -11,8 +11,9 @@
 
 namespace datadog::impl {
 
-// Maximum number of digits in a port number (65535)
-static constexpr size_t MAX_PORT_DIGITS = 5;
+// Largest valid port number, written as a string so that a port's digits can be
+// compared against it without parsing them
+static constexpr std::string_view MAX_PORT = "65535";
 
 static constexpr bool is_alpha(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
@@ -144,10 +145,22 @@ std::optional<std::string_view> ExtractHostname(std::string_view url) {
     }
   }
 
-  // RFC 3986 allows an empty port after the ':'
-  if (port.size() > MAX_PORT_DIGITS ||
-      !std::all_of(port.begin(), port.end(), is_digit)) {
-    // Non-numeric or overlong port
+  // RFC 3986 allows a port of any number of digits, including none, and HTTP clients
+  // read leading zeros as part of the number ("000443" is port 443). Skip them before
+  // checking the range, so that zero-padded ports are accepted and out-of-range ports
+  // (which the client would reject) are not.
+  if (!std::all_of(port.begin(), port.end(), is_digit)) {
+    // Non-numeric port
+    return std::nullopt;
+  }
+  const auto first_nonzero = port.find_first_not_of('0');
+  const auto port_digits = first_nonzero == std::string_view::npos
+                               ? std::string_view()
+                               : port.substr(first_nonzero);
+  // Equal-length strings of digits compare in the same order as their numeric values
+  if (port_digits.size() > MAX_PORT.size() ||
+      (port_digits.size() == MAX_PORT.size() && port_digits > MAX_PORT)) {
+    // Port out of range
     return std::nullopt;
   }
 
