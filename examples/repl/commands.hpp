@@ -43,6 +43,7 @@ CommandResult HandleAddAccountExtraInfo(State& state, const CommandInput& args);
 CommandResult HandleClearAccountInfo(State& state, const CommandInput& args);
 CommandResult HandleStartCore(State& state, const CommandInput& args);
 CommandResult HandleStopCore(State& state, const CommandInput& args);
+CommandResult HandleFlushWork(State& state, const CommandInput& args);
 
 // logging
 CommandResult HandleRegisterLogging(State& state, const CommandInput& args);

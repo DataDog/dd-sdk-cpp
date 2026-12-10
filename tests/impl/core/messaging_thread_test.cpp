@@ -6,7 +6,11 @@
 
 #include "datadog/impl/core/messaging_thread.hpp"
 
+#include <chrono>
 #include <cstring>
+#include <future>
+#include <memory>
+#include <vector>
 
 #include "datadog/impl/core/feature_message.hpp"
 #include "datadog/impl/core/message_bus.hpp"
@@ -78,5 +82,33 @@ TEST_CASE("MessagingThreadMain", "[unit][core]") {
     REQUIRE(received_b == std::vector<int>{1, 2});
     REQUIRE(diagnostics.debug.size() == 2);
     REQUIRE(diagnostics.debug.size() == diagnostics.TotalSize());
+  }
+
+  SECTION("M fulfill FlushWork marker without delivering it W marker is queued") {
+    // Given a bus with a handler that records the type of each message it receives
+    std::vector<size_t> received;
+    std::vector<std::function<void(const FeatureMessage&)>> handlers;
+    handlers.push_back([&](const FeatureMessage& msg) {
+      received.push_back(msg.index());
+    });
+    MessageBus bus(std::move(handlers));
+
+    // And a FlushWork marker queued between two other messages
+    auto done = std::make_shared<std::promise<void>>();
+    std::future<void> future = done->get_future();
+    bus.Send(RumActiveViewLostMessage{});
+    bus.Send(FlushWorkMessage{done});
+    bus.Send(RumActiveViewLostMessage{});
+    bus.Stop();
+
+    // When we run the messaging thread synchronously
+    MessagingThreadMain(logger, bus);
+
+    // Then the handler received only the other two messages
+    const size_t view_lost_index = FeatureMessage{RumActiveViewLostMessage{}}.index();
+    REQUIRE(received == std::vector<size_t>{view_lost_index, view_lost_index});
+
+    // And the marker's promise has been fulfilled
+    REQUIRE(future.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
   }
 }

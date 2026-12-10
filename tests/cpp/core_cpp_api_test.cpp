@@ -40,6 +40,53 @@ TEST_CASE("Core null safety", "[unit][core][cpp-api]") {
     core->AddUserExtraInfo(Attribute::Object(0));
     core->ClearUserInfo();
     core->Stop();
+    core->Internal_FlushWork();
+  }
+}
+
+TEST_CASE("Core Internal_FlushWork", "[unit][core][cpp-api]") {
+  const std::string granted_dir = "app/.datadog/main/12345/logs/v1";
+
+  // Given a core with the logging feature registered, and a logger
+  auto test = CoreTestHarness::Init(/*flush_http_requests=*/false);
+  auto core = CoreTestHarness::WrapForCpp(test);
+  auto logging = Logging::Register(core);
+  auto logger = logging->CreateLogger();
+
+  SECTION("M write a pending log event to disk W called on a started core") {
+    // When we start the core, log a message, and flush work
+    REQUIRE(core->Start());
+    logger->Info("hello");
+    core->Internal_FlushWork();
+
+    // Then the log event is on disk while the core is still running, and nothing has
+    // been uploaded
+    REQUIRE(test.fs.Ls(granted_dir).size() == 1);
+    REQUIRE(test.client.requests.empty());
+    core->Stop();
+  }
+
+  SECTION("M return W called with no pending work") {
+    // When we start the core and flush work twice without logging anything
+    REQUIRE(core->Start());
+    core->Internal_FlushWork();
+    core->Internal_FlushWork();
+
+    // Then both calls return, and no events have been written
+    REQUIRE(test.fs.Ls(granted_dir).empty());
+    core->Stop();
+  }
+
+  SECTION("M return W core is not started") {
+    // When we flush work before starting the core, then it returns
+    core->Internal_FlushWork();
+  }
+
+  SECTION("M return W core has been stopped") {
+    // When we flush work after stopping the core, then it returns
+    REQUIRE(core->Start());
+    core->Stop();
+    core->Internal_FlushWork();
   }
 }
 

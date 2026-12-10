@@ -7,7 +7,9 @@
 #include "datadog/impl/core/core.hpp"
 
 #include <atomic>
+#include <string>
 #include <utility>
+#include <variant>
 
 #include "datadog/uuid.hpp"
 
@@ -18,6 +20,7 @@
 #include "mock/filesystem.hpp"
 #include "mock/http_client.hpp"
 #include "mock/system_info.hpp"
+#include "mock/tlv.hpp"
 #include "support/catch.hpp"
 #include "support/core.hpp"
 #include "support/diagnostics.hpp"
@@ -547,5 +550,165 @@ TEST_CASE("Core Messaging", "[unit]") {
       REQUIRE(feature->initial_context.has_value());
       REQUIRE(feature->initial_context->tracking_consent == initial_tracking_consent);
     }
+  }
+}
+
+/**
+ * Feature that produces a chain of follow-on work, the way RUM's message handler does:
+ * Kick() queues a context-thread function that sends a message, and each time the
+ * handler receives that message, it queues another context-thread function that writes
+ * an event and, until `chain_length` events have been written, sends the message again.
+ */
+class ChainFeature : public MockFeature {
+ public:
+  int chain_length;
+  std::atomic<int> events_written{0};
+
+  explicit ChainFeature(int in_chain_length)
+      : MockFeature(CreateFeatureId("CHAN"), "chainfeature"),
+        chain_length(in_chain_length) {}
+
+  void Kick() {
+    _scope->ExecuteOnContextThread(
+        [](const CoreContext&, const EventWriter&, const MessagePublisher& publisher) {
+          publisher(RumActiveViewLostMessage{});
+        }
+    );
+  }
+
+  std::optional<std::function<void(const FeatureMessage&)>>
+  MakeMessageHandler() override {
+    auto weak = weak_from_this();
+    return [weak](const FeatureMessage& msg) {
+      auto self = std::static_pointer_cast<ChainFeature>(weak.lock());
+      if (!self || !std::holds_alternative<RumActiveViewLostMessage>(msg)) {
+        return;
+      }
+      self->_scope->ExecuteOnContextThread([weak](
+                                               const CoreContext&,
+                                               const EventWriter& writer,
+                                               const MessagePublisher& publisher
+                                           ) {
+        auto self = std::static_pointer_cast<ChainFeature>(weak.lock());
+        if (!self) {
+          return;
+        }
+        const int index = self->events_written.fetch_add(1);
+        writer.WriteCopy("event-" + std::to_string(index), {}, false);
+        if (index + 1 < self->chain_length) {
+          publisher(RumActiveViewLostMessage{});
+        }
+      });
+    };
+  }
+};
+
+TEST_CASE("Core FlushWork", "[unit]") {
+  DiagnosticMessageBuffer diagnostics;
+  const std::string granted_dir = "app/.datadog/main/12345/testfeature/v1";
+
+  SECTION("M write a pending event to disk W called on a running core") {
+    // Given a running core with a registered feature
+    CoreTestHarness test = CoreTestHarness::Init(/*flush_http_requests=*/false);
+    auto feature = std::make_shared<TestFeature>();
+    REQUIRE(test.core.RegisterFeature(feature));
+    REQUIRE(test.core.Start());
+
+    // When the feature generates an event, and FlushWork() is called
+    REQUIRE(feature->GenerateEvent("event-0"));
+    test.core.FlushWork();
+
+    // Then the event is on disk before FlushWork() returns, while the core is running
+    auto names = test.fs.Ls(granted_dir);
+    REQUIRE(names.size() == 1);
+    REQUIRE(
+        test.fs.Cat(granted_dir + "/" + names.front()) ==
+        MockTLVFile().AppendEvent("event-0").ToString()
+    );
+
+    test.core.Stop();
+  }
+
+  SECTION("M return W called with no pending work") {
+    // Given a running core whose startup work has already been flushed
+    CoreTestHarness test = CoreTestHarness::Init(/*flush_http_requests=*/false);
+    auto feature = std::make_shared<TestFeature>();
+    REQUIRE(test.core.RegisterFeature(feature));
+    REQUIRE(test.core.Start());
+    test.core.FlushWork();
+
+    // When FlushWork() is called again, then it returns, and nothing has been written
+    test.core.FlushWork();
+    REQUIRE(test.fs.Ls(granted_dir).empty());
+    test.core.Stop();
+  }
+
+  SECTION("M return W core was never started") {
+    // Given a core that was constructed but never started, then once initialized
+    impl::Core core = _make_core(diagnostics);
+    core.FlushWork();
+    REQUIRE(core.Init());
+
+    // When FlushWork() is called, then it returns
+    core.FlushWork();
+  }
+
+  SECTION("M return W core has been stopped") {
+    // Given a core that was started and then stopped
+    CoreTestHarness test = CoreTestHarness::Init(/*flush_http_requests=*/false);
+    auto feature = std::make_shared<TestFeature>();
+    REQUIRE(test.core.RegisterFeature(feature));
+    REQUIRE(test.core.Start());
+    test.core.Stop();
+
+    // When FlushWork() is called, then it returns
+    test.core.FlushWork();
+  }
+
+  SECTION("M deliver pending messages W messages were sent before the call") {
+    // Given a running core with a feature that counts the messages it receives. Start()
+    // sends one ContextChangedMessage, and the feature's Start() causes another.
+    impl::Core core = _make_core(diagnostics);
+    REQUIRE(core.Init());
+    auto feature = std::make_shared<MessageHandlerFeature>();
+    REQUIRE(core.RegisterFeature(feature));
+    REQUIRE(core.Start());
+
+    // When FlushWork() is called, then both messages have been handled
+    core.FlushWork();
+    REQUIRE(feature->messages_received.load() == 2);
+
+    // And when the context changes again, the next FlushWork() delivers that message
+    core.SetTrackingConsent(TrackingConsent::Pending);
+    core.FlushWork();
+    REQUIRE(feature->messages_received.load() == 3);
+    core.Stop();
+  }
+
+  SECTION("M finish follow-on work W message handlers queue more context work") {
+    // Given a running core with a feature whose message handler queues context-thread
+    // work that writes an event and sends the message again, three times over
+    CoreTestHarness test = CoreTestHarness::Init(/*flush_http_requests=*/false);
+    auto feature = std::make_shared<ChainFeature>(3);
+    REQUIRE(test.core.RegisterFeature(feature));
+    REQUIRE(test.core.Start());
+
+    // When the chain is started, and FlushWork() is called
+    feature->Kick();
+    test.core.FlushWork();
+
+    // Then every event in the chain is on disk before FlushWork() returns
+    REQUIRE(feature->events_written.load() == 3);
+    const std::string chain_dir = "app/.datadog/main/12345/chainfeature/v1";
+    auto names = test.fs.Ls(chain_dir);
+    REQUIRE(names.size() == 1);
+    REQUIRE(
+        test.fs.Cat(chain_dir + "/" + names.front()) == MockTLVFile()
+                                                            .AppendEvent("event-0")
+                                                            .AppendEvent("event-1")
+                                                            .AppendEvent("event-2")
+                                                            .ToString()
+    );
+    test.core.Stop();
   }
 }
