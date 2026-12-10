@@ -78,6 +78,7 @@ if(TARGET ddsdkcpp_core)
         impl/core/tracing/trace_id_generator_test.cpp
         impl/core/tracing/types_test.cpp
         impl/core/tracing/w3c_header_writer_test.cpp
+        impl/core/util/url_test.cpp
         impl/core/util/validation_test.cpp
         impl/core/block_test.cpp
         impl/core/context_test.cpp

@@ -16,6 +16,7 @@ dd_add_module(core
         datadog/impl/core/tracing/span_id_generator.cpp
         datadog/impl/core/tracing/trace_id_generator.cpp
         datadog/impl/core/tracing/w3c_header_writer.cpp
+        datadog/impl/core/util/url.cpp
         datadog/impl/core/util/validation.cpp
         datadog/impl/core/context_thread.cpp
         datadog/impl/core/context.cpp
