@@ -450,6 +450,30 @@ TEST_CASE("TimeseriesCollector shutdown", "[unit][rum][timeseries]") {
     CHECK(h.tasks.empty());
   }
 
+  SECTION("M cancel and flush W destroyed while collecting") {
+    Harness h;
+    h.collector->SetSessionState(h.State(SomeSession()));
+
+    h.collector.reset();
+
+    CHECK(h.cancelled.size() == 2);
+    CHECK(h.tasks.empty());
+    CHECK(h.created[0]->flushes == 1);
+    CHECK(h.created[1]->flushes == 1);
+  }
+
+  SECTION("M not cancel or flush again W destroyed after shut down") {
+    Harness h;
+    h.collector->SetSessionState(h.State(SomeSession()));
+    h.collector->Shutdown();
+
+    h.collector.reset();
+
+    CHECK(h.cancelled.size() == 2);
+    CHECK(h.created[0]->flushes == 1);
+    CHECK(h.created[1]->flushes == 1);
+  }
+
   SECTION("M start nothing W session or visibility changes after shut down") {
     Harness h(false);
     h.collector->SetSessionState(h.State(SomeSession()));

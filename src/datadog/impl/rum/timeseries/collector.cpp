@@ -65,6 +65,13 @@ TimeseriesCollector::TimeseriesCollector(
   DATADOG_ASSERT(_pipelines_factory, "timeseries collector requires a factory");
 }
 
+TimeseriesCollector::~TimeseriesCollector() {
+  // No-op if Shutdown() was already called. Otherwise the tasks would outlive the
+  // collector: they hold their pipelines, and once the deadline passes they could no
+  // longer reach the collector to cancel themselves
+  Shutdown();
+}
+
 void TimeseriesCollector::SetSessionState(
     const std::optional<TimeseriesBoundSession>& new_session
 ) {

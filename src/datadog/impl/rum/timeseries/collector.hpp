@@ -61,7 +61,11 @@ class TimeseriesCollector final
       bool is_foreground
   );
 
-  ~TimeseriesCollector() = default;
+  /**
+   * Shuts the collector down if it was not already: releasing it while collecting
+   * leaves no task on the scheduler, and flushes what is buffered.
+   */
+  ~TimeseriesCollector();
   TimeseriesCollector(const TimeseriesCollector&) = delete;
   TimeseriesCollector& operator=(const TimeseriesCollector&) = delete;
   TimeseriesCollector(TimeseriesCollector&&) = delete;
