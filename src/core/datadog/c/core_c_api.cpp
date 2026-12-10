@@ -12,6 +12,7 @@
 #include "datadog/c/core_glue.hpp"
 #include "datadog/c/string_arg.hpp"
 #include "datadog/impl/core/core.hpp"
+#include "datadog/impl/core/tracing/types.hpp"
 #include "datadog/impl/core/types.hpp"
 #include "datadog/impl/types/attribute/types.hpp"
 
@@ -106,6 +107,16 @@ void dd_core_config_set_version(dd_core_config_t* config, const char* value) {
 void dd_core_config_set_variant(dd_core_config_t* config, const char* value) {
   if (config) {
     config->config.SetVariant(to_string_view(value));
+  }
+}
+
+void dd_core_config_set_first_party_hosts(
+    dd_core_config_t* config, const dd_first_party_hosts_t* value
+) {
+  if (config) {
+    config->config.SetFirstPartyHosts(
+        datadog::FirstPartyHosts_FromC(value ? *value : dd_first_party_hosts_t{})
+    );
   }
 }
 
