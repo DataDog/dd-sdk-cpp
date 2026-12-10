@@ -103,7 +103,7 @@ class TimeseriesCollector final
   // back since
   void OnSessionExpired();
 
-  // The functions below require _mutex
+  // The functions below require _state_mutex
 
   // Collection is running while `_pipelines` is not empty. Stops collection if it may
   // not run (a no-op if nothing is collected), starts it if it may and nothing is
@@ -119,20 +119,20 @@ class TimeseriesCollector final
   const platform::IClock* const _clock;
   const DiagnosticLogger _logger;
   // Expiry deadline of the current session; also read by the sampling runs without
-  // taking _mutex
+  // taking _state_mutex
   const std::shared_ptr<std::atomic<Timestamp>> _expiry_deadline =
       std::make_shared<std::atomic<Timestamp>>(Timestamp{});
 
-  mutable std::mutex _mutex;
+  mutable std::mutex _state_mutex;
   // The sampled, active RUM session, as of the last command: its expiry deadline moves
-  // forward with user interactions. Guarded by _mutex
+  // forward with user interactions. Guarded by _state_mutex
   std::optional<TimeseriesBoundSession> _current_session;
-  // Whether the application is in the foreground; guarded by _mutex
+  // Whether the application is in the foreground; guarded by _state_mutex
   bool _is_foreground;
-  // Set by Shutdown(): collection never starts again. Guarded by _mutex
+  // Set by Shutdown(): collection never starts again. Guarded by _state_mutex
   bool _is_shut_down = false;
   // Pipelines of the running collection, and their tasks on the scheduler; guarded by
-  // _mutex
+  // _state_mutex
   std::vector<std::shared_ptr<IPipeline>> _pipelines;
   std::vector<Scheduler::TaskId> _task_ids;
 };

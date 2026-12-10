@@ -19,7 +19,7 @@
 struct TimeseriesCollectorTestAccess {
   /** Whether pipelines are scheduled. */
   static bool IsCollecting(const datadog::impl::TimeseriesCollector& collector) {
-    std::lock_guard lock(collector._mutex);
+    std::lock_guard lock(collector._state_mutex);
     return !collector._pipelines.empty();
   }
 
@@ -35,7 +35,7 @@ struct TimeseriesCollectorTestAccess {
   static datadog::UUID GetCollectedSessionId(
       const datadog::impl::TimeseriesCollector& collector
   ) {
-    std::lock_guard lock(collector._mutex);
+    std::lock_guard lock(collector._state_mutex);
     return !collector._pipelines.empty() && collector._current_session
                ? collector._current_session->session_id
                : datadog::UUID::Zero;

@@ -75,7 +75,7 @@ TimeseriesCollector::~TimeseriesCollector() {
 void TimeseriesCollector::SetSessionState(
     const std::optional<TimeseriesBoundSession>& new_session
 ) {
-  std::lock_guard lock(_mutex);
+  std::lock_guard lock(_state_mutex);
   const UUID new_session_id = new_session ? new_session->session_id : UUID::Zero;
   const UUID current_session_id =
       _current_session ? _current_session->session_id : UUID::Zero;
@@ -97,13 +97,13 @@ void TimeseriesCollector::SetSessionState(
 }
 
 void TimeseriesCollector::SetForeground(bool is_foreground) {
-  std::lock_guard lock(_mutex);
+  std::lock_guard lock(_state_mutex);
   _is_foreground = is_foreground;
   ToggleCollection();
 }
 
 void TimeseriesCollector::Shutdown() {
-  std::lock_guard lock(_mutex);
+  std::lock_guard lock(_state_mutex);
   // A sampling run that saw the expiry may still call OnSessionExpired() once a command
   // has pushed the deadline back: it must not start collection again
   _is_shut_down = true;
@@ -169,7 +169,7 @@ void TimeseriesCollector::StopCollection() {
 }
 
 void TimeseriesCollector::OnSessionExpired() {
-  std::lock_guard lock(_mutex);
+  std::lock_guard lock(_state_mutex);
   // Stops collection unless it has already stopped (e.g. the other pipeline's run in
   // the same tick saw the expiry first) or a command pushed the deadline back
   ToggleCollection();

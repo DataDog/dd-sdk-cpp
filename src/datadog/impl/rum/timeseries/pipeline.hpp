@@ -78,10 +78,10 @@ class IPipeline {
  * per full buffer. Every event carries the session the pipeline is bound to, whatever
  * `ctx.rum` says when it is written.
  *
- * Reading happens on the scheduler thread, outside the mutex; encoding and writing on
- * the context thread. DrainAndWrite() moves the buffered points into a posted function,
- * which keeps the pipeline alive until it runs. It posts under the mutex, so batches
- * reach the context thread in the order they were drained.
+ * Reading happens on the scheduler thread, outside the buffer mutex; encoding and
+ * writing on the context thread. DrainAndWrite() moves the buffered points into a
+ * posted function, which keeps the pipeline alive until it runs. It posts under the
+ * buffer mutex, so batches reach the context thread in the order they were drained.
  *
  * Every encode or write failure is logged; the batch is dropped.
  */
@@ -120,7 +120,7 @@ class Pipeline final : public IPipeline,
     }
     _collected_sessions_registry->SetTimeseriesCollected(_session.session_id);
 
-    std::lock_guard lock(_mutex);
+    std::lock_guard lock(_buffer_mutex);
     _buffer.Add(std::move(*point));
     if (_buffer.IsFull()) {
       DrainAndWrite();
@@ -128,7 +128,7 @@ class Pipeline final : public IPipeline,
   }
 
   void Flush() override {
-    std::lock_guard lock(_mutex);
+    std::lock_guard lock(_buffer_mutex);
     DrainAndWrite();
   }
 
@@ -163,8 +163,9 @@ class Pipeline final : public IPipeline,
     );
   }
 
-  // Requires _mutex. Moves the buffered points into a function posted to the context
-  // thread, which writes them as one event. Posts nothing if the buffer is empty
+  // Requires _buffer_mutex. Moves the buffered points into a function posted to the
+  // context thread, which writes them as one event. Posts nothing if the buffer is
+  // empty
   void DrainAndWrite() {
     std::vector<DataPoint<T>> data_points = _buffer.Drain();
     if (data_points.empty()) {
@@ -208,8 +209,8 @@ class Pipeline final : public IPipeline,
   const RunOnContextThread _run_on_context_thread;
   const DiagnosticLogger _logger;
 
-  std::mutex _mutex;
-  Buffer<T> _buffer;  // guarded by _mutex
+  std::mutex _buffer_mutex;
+  Buffer<T> _buffer;  // guarded by _buffer_mutex
 };
 
 }  // namespace datadog::impl
