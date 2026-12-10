@@ -80,6 +80,19 @@ Unit tests are written using [Catch2](https://github.com/catchorg/Catch2). If yo
 ctest --test-dir build
 ```
 
+### Developing benchmarks
+
+`benchmarks/` has two kinds of benchmark, which answer different questions:
+
+- **Microbenchmarks**, in `benchmarks/micro/`, measure the cost of a specific operation, public or internal, such as a single `Logger::Log()` call. Each one is a [Google Benchmark](https://github.com/google/benchmark) function that repeats the operation many times in one process, so it measures the SDK's warm, steady-state cost per operation. Their allocation and instruction counts are stable enough to compare between revisions. Add a microbenchmark to find out what an operation costs, or to detect regressions in it.
+- **Scenarios**, in `benchmarks/scenarios/`, measure what each SDK feature costs a whole process. Each scenario registers one feature, or the typical set of features listed in `benchmarks/CMakeLists.txt`, and runs a fixed workload that uses it. Each run is a fresh process, either with the SDK or without it, and the difference in CPU time, resident memory, and thread count is the SDK's cost, measured separately for starting the SDK, using it, and stopping it. These totals vary from run to run, so they describe what a feature costs an application rather than detect small regressions. Keep scenarios few and coarse: one per feature, not one per API.
+
+To add a microbenchmark, define it with `BENCHMARK` in a source file under `benchmarks/micro/`, and add that file to the `micro` target in `benchmarks/CMakeLists.txt`. `micro/core/start_stop_benchmark.cpp` is an example.
+
+To change what a scenario does, edit its workload function in `benchmarks/scenarios/scenarios.cpp`, and give each parameter it reads a default in `AllScenarios()`. Scenarios make every SDK call through `Sdk` (see `scenarios/sdk.hpp`), which skips the call in a baseline run, so that a baseline run never executes SDK code. Only `scenarios/sdk.cpp` can include the SDK's headers, so the build fails if any other scenario code uses SDK types. If `Sdk` doesn't wrap a call you need yet, add a method for it that takes plain values.
+
+The benchmarks require a static SDK (`DD_BUILD_SHARED=OFF`).
+
 ### Formatting and linting your code
 
 Before opening a PR, format and lint your changes. CI runs the equivalent of these commands and will fail on any diff.

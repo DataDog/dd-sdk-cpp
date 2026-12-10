@@ -72,7 +72,7 @@ option(DD_FEATURE_PROFILING "Build the Profiling feature" ON)
 option(DD_BUILD_EXAMPLES "Build examples" ${DD_DEVELOPMENT})
 option(DD_BUILD_TESTING "Build tests" ${DD_DEVELOPMENT})
 option(DD_BUILD_TOOLS "Build optional utilities from C++ source within tools/" ${DD_DEVELOPMENT})
-option(DD_BUILD_BENCHMARKS "Build the microbenchmarks in benchmarks/ (requires an optimized build, without sanitizers, asserts, or coverage)" OFF)
+option(DD_BUILD_BENCHMARKS "Build the benchmarks in benchmarks/ (requires an optimized build of a static SDK with every feature and a crash handler, without sanitizers, asserts, or coverage)" OFF)
 option(DD_BUILD_INSTALL "Enable install targets" ${PROJECT_IS_TOP_LEVEL})
 option(DD_BUILD_PACKAGE "Enable package targets and build required tools" ${PROJECT_IS_TOP_LEVEL})
 option(DD_ENABLE_GIT_REVISION_INFO "Stamp the build with the git branch name, commit sha, and blob hash of src/ (incl. pending changes) computed at configure-time" OFF)
@@ -91,14 +91,17 @@ option(DD_ENABLE_TEST_ALLOCATION_TRACKING "Enable allocation tracking (via instr
 option(DD_ENABLE_PROFILING "Build the dd-win-prof Windows profiler and link it into the SDK (Windows x64 only)" OFF)
 
 # The examples (including the repl used by the integration tests) call every feature's
-# API, and the unit tests exercise interactions between modules, so they can only be
-# built along with every feature
+# API, the unit tests exercise interactions between modules, and the benchmarks include
+# a scenario for each feature, so they can only be built along with every feature
 foreach(_dd_feature LOGGING RUM CRASH_REPORTING PROFILING)
     if(DD_BUILD_EXAMPLES AND NOT DD_FEATURE_${_dd_feature})
         message(FATAL_ERROR "DD_BUILD_EXAMPLES requires every feature, but DD_FEATURE_${_dd_feature} is OFF: disable DD_BUILD_EXAMPLES (and DD_ENABLE_INTEGRATION_TEST)")
     endif()
     if(DD_BUILD_TESTING AND NOT DD_FEATURE_${_dd_feature})
         message(FATAL_ERROR "DD_BUILD_TESTING requires every feature, but DD_FEATURE_${_dd_feature} is OFF: disable DD_BUILD_TESTING")
+    endif()
+    if(DD_BUILD_BENCHMARKS AND NOT DD_FEATURE_${_dd_feature})
+        message(FATAL_ERROR "DD_BUILD_BENCHMARKS requires every feature, but DD_FEATURE_${_dd_feature} is OFF: disable DD_BUILD_BENCHMARKS")
     endif()
 endforeach()
 
@@ -116,11 +119,20 @@ if(DD_BUILD_BENCHMARKS)
     if(DD_ENABLE_COVERAGE)
         message(FATAL_ERROR "DD_BUILD_BENCHMARKS can't be combined with DD_ENABLE_COVERAGE")
     endif()
+
+    # With DD_CRASH_MODE=noop, crash reporting registers but installs no handler, so its
+    # scenario would measure a feature that does nothing
+    if(DD_CRASH_MODE STREQUAL "noop")
+        message(FATAL_ERROR "DD_BUILD_BENCHMARKS can't be combined with DD_CRASH_MODE=noop")
+    endif()
+
+    # Loading a shared library adds costs that a static SDK doesn't have, so the
+    # benchmarks measure a static SDK only
+    if(DD_BUILD_SHARED)
+        message(FATAL_ERROR "DD_BUILD_BENCHMARKS can't be combined with DD_BUILD_SHARED")
+    endif()
     if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
         message(FATAL_ERROR "DD_BUILD_BENCHMARKS requires CMAKE_BUILD_TYPE to be Release or RelWithDebInfo (got '${CMAKE_BUILD_TYPE}')")
-    endif()
-    if(NOT DD_FEATURE_LOGGING)
-        message(FATAL_ERROR "DD_BUILD_BENCHMARKS requires DD_FEATURE_LOGGING")
     endif()
 endif()
 
