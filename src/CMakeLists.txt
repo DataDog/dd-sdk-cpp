@@ -266,7 +266,9 @@ else()
     endif()
 endif()
 
-# Platform-specific support for reading the CPU and memory usage of the process
+# Platform-specific support for reading the CPU and memory usage of the process. The
+# /proc status parser is built everywhere, so that its tests run on every platform
+target_sources(ddsdkcpp PRIVATE datadog/impl/core/platform/proc_status.cpp)
 if(WIN32)
     target_sources(ddsdkcpp PRIVATE datadog/impl/core/platform/cpu_info_provider_windows.cpp)
     target_sources(ddsdkcpp PRIVATE datadog/impl/core/platform/memory_info_provider_windows.cpp)

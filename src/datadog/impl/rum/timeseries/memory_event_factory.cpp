@@ -6,6 +6,7 @@
 
 #include "datadog/impl/rum/timeseries/memory_event_factory.hpp"
 
+#include <algorithm>
 #include <utility>
 
 #include "datadog/timestamp.hpp"
@@ -57,8 +58,16 @@ std::optional<std::string_view> MemoryEventFactory::Encode(
     non_resident.clear();
   }
 
-  const Timestamp start = timestamps.front().value;
-  const Timestamp end = timestamps.back().value;
+  // Wall-clock timestamps may go backward within a batch (see DataPointsReader), and
+  // the points keep their order: the bounds are the extrema, so that the interval
+  // contains every point. The event is dated at the start of the batch
+  const auto [earliest, latest] = std::minmax_element(
+      timestamps.begin(),
+      timestamps.end(),
+      [](const NanoTimestamp& a, const NanoTimestamp& b) { return a.value < b.value; }
+  );
+  const Timestamp start = earliest->value;
+  const Timestamp end = latest->value;
   RumTimeseriesMemoryEvent ev{
       start,
       session.application_id,
