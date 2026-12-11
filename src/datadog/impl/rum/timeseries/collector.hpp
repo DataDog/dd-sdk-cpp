@@ -7,6 +7,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -105,20 +106,38 @@ class TimeseriesCollector final
   // back since
   void OnSessionExpired();
 
-  // The functions below require _state_mutex
+  // Failures met while _state_mutex is held. They are logged only once it is released:
+  // the application's diagnostic handler may call back into the SDK
+  struct Failures final {
+    // Pipelines the scheduler refused to schedule
+    size_t unscheduled_pipelines = 0;
+    // Final batches the context thread rejected when their pipeline was closed
+    size_t rejected_batches = 0;
+  };
+
+  // Logs the failures; must be called without holding _state_mutex
+  void LogFailures(const Failures& failures) const;
+
+  // The functions below require _state_mutex. They record their failures in `failures`
+
+  // Applies a session reported by SetSessionState()
+  void UpdateSessionState(
+      const std::optional<TimeseriesBoundSession>& new_session, Failures& failures
+  );
 
   // Collection is running while `_pipelines` is not empty. Stops collection if it may
   // not run (a no-op if nothing is collected), starts it if it may and nothing is
   // collected
-  void ToggleCollection();
-  void StartCollection();
-  void StopCollection();
+  void ToggleCollection(Failures& failures);
+  void StartCollection(Failures& failures);
+  void StopCollection(Failures& failures);
 
   const PipelinesFactory _pipelines_factory;
   IScheduler* const _scheduler;
   // Receives the result of every sampling run: logs the exceptions
   const std::shared_ptr<Callback<void>> _sampling_callback;
   const platform::IClock* const _clock;
+  const DiagnosticLogger _logger;
   // Expiry deadline of the current session; also read by the sampling runs without
   // taking _state_mutex
   const std::shared_ptr<std::atomic<Timestamp>> _expiry_deadline =

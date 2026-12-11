@@ -42,12 +42,14 @@ class CountingPipeline final : public IPipeline {
   void Execute() override { executes++; }
   bool Close() override {
     closes++;
-    return true;
+    return close_result;
   }
 
   const TimeseriesBoundSession session;
   size_t executes = 0;
   size_t closes = 0;
+  // Returned by Close(): false stands for a final batch the context thread rejected
+  bool close_result = true;
 
  private:
   const Duration _interval;
@@ -80,7 +82,12 @@ class FakeScheduler final : public IScheduler {
 struct Harness final {
   MockClock clock;
   DiagnosticMessageBuffer diagnostics;
+  // Called by the diagnostic handler after each message is recorded, on the thread
+  // that logs: lets a test call back into the collector, as an application may
+  std::function<void()> on_log;
   size_t pipelines_per_session = 2;
+  // Returned by Close() of the pipelines created from now on
+  bool close_result = true;
 
   std::vector<std::shared_ptr<CountingPipeline>> created;
   std::map<Scheduler::TaskId, std::function<void()>> tasks;
@@ -110,6 +117,7 @@ struct Harness final {
           std::vector<std::shared_ptr<IPipeline>> pipelines;
           for (size_t i = 0; i < pipelines_per_session; i++) {
             auto pipeline = std::make_shared<CountingPipeline>(session, 1s);
+            pipeline->close_result = close_result;
             created.push_back(pipeline);
             pipelines.push_back(pipeline);
           }
@@ -117,7 +125,16 @@ struct Harness final {
         },
         scheduler,
         clock,
-        diagnostics.CreateTestLogger(),
+        DiagnosticLogger(
+            [this,
+             record = diagnostics.CreateHandler()](const DiagnosticMessage& message) {
+              record(message);
+              if (on_log) {
+                on_log();
+              }
+            },
+            DiagnosticLevel::Debug
+        ),
         is_foreground
     );
   }
@@ -471,4 +488,61 @@ TEST_CASE("TimeseriesCollector shutdown", "[unit][rum][timeseries]") {
     CHECK_FALSE(TimeseriesCollectorTestAccess::IsCollecting(*h.collector));
     CHECK(h.created.empty());
   }
+}
+
+TEST_CASE("TimeseriesCollector failures", "[unit][rum][timeseries]") {
+  // Neither failure happens while RUM drives the collector, so both trip
+  // DATADOG_ASSERT; the recovery is exercised in builds without asserts. (No SKIP():
+  // Catch2's runtime skip needs exceptions, and the SDK may be built without them)
+#if !WITH_DATADOG_ASSERTS
+  SECTION("M log an error and skip the pipeline W the scheduler rejects it") {
+    Harness h;
+    h.scheduler.on_schedule = [](Duration /*period*/, std::function<void()> /*task*/) {
+      return std::optional<Scheduler::TaskId>{};
+    };
+
+    h.collector->SetSessionState(h.State(SomeSession()));
+
+    CHECK(h.tasks.empty());
+    std::lock_guard lock(h.diagnostics.mutex);
+    REQUIRE(h.diagnostics.error.size() == 1);
+    CHECK(h.diagnostics.error[0].find("Failed to schedule") != std::string::npos);
+  }
+
+  SECTION("M log an error and finish stopping W the final batch is rejected") {
+    Harness h;
+    h.close_result = false;
+    h.collector->SetSessionState(h.State(SomeSession()));
+
+    h.collector->Shutdown();
+
+    CHECK_FALSE(TimeseriesCollectorTestAccess::IsCollecting(*h.collector));
+    CHECK(h.tasks.empty());
+    CHECK(h.created[0]->closes == 1);
+    CHECK(h.created[1]->closes == 1);
+    std::lock_guard lock(h.diagnostics.mutex);
+    REQUIRE(h.diagnostics.error.size() == 1);
+    CHECK(h.diagnostics.error[0].find("rejected") != std::string::npos);
+  }
+
+  SECTION("M log after releasing the state lock W the handler calls back") {
+    // Given a diagnostic handler that calls back into the collector, which would
+    // deadlock if the failure were logged under the state lock
+    Harness h;
+    h.close_result = false;
+    h.collector->SetSessionState(h.State(SomeSession()));
+    bool called_back = false;
+    h.on_log = [&] {
+      h.on_log = nullptr;
+      called_back = true;
+      CHECK_FALSE(TimeseriesCollectorTestAccess::IsCollecting(*h.collector));
+    };
+
+    // When the session ends and the final batches are rejected
+    h.collector->SetSessionState(std::nullopt);
+
+    // Then the handler ran, and could take the lock
+    CHECK(called_back);
+  }
+#endif
 }

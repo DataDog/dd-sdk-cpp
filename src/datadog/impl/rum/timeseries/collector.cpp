@@ -7,6 +7,7 @@
 #include "datadog/impl/rum/timeseries/collector.hpp"
 
 #include <exception>
+#include <string>
 #include <utility>
 
 #include "datadog/impl/types/assert.hpp"
@@ -57,8 +58,9 @@ TimeseriesCollector::TimeseriesCollector(
 )
     : _pipelines_factory(std::move(pipelines_factory)),
       _scheduler(&scheduler),
-      _sampling_callback(std::make_shared<SamplingCallback>(std::move(logger))),
+      _sampling_callback(std::make_shared<SamplingCallback>(logger)),
       _clock(&clock),
+      _logger(std::move(logger)),
       _is_foreground(is_foreground) {
   DATADOG_ASSERT(_pipelines_factory, "timeseries collector requires a factory");
 }
@@ -73,14 +75,24 @@ TimeseriesCollector::~TimeseriesCollector() {
 void TimeseriesCollector::SetSessionState(
     const std::optional<TimeseriesBoundSession>& new_session
 ) {
-  std::lock_guard lock(_state_mutex);
+  Failures failures;
+  {
+    std::lock_guard lock(_state_mutex);
+    UpdateSessionState(new_session, failures);
+  }
+  LogFailures(failures);
+}
+
+void TimeseriesCollector::UpdateSessionState(
+    const std::optional<TimeseriesBoundSession>& new_session, Failures& failures
+) {
   const UUID new_session_id = new_session ? new_session->session_id : UUID::Zero;
   const UUID current_session_id =
       _current_session ? _current_session->session_id : UUID::Zero;
   if (new_session_id != current_session_id) {
     // Session started, ended or renewed: the pipelines of the previous session (if
     // any) must not write into the new one
-    StopCollection();
+    StopCollection(failures);
     _current_session = new_session;
   } else if (new_session && _current_session) {
     // Same session. A command issued before the deadline but processed after a run saw
@@ -91,35 +103,58 @@ void TimeseriesCollector::SetSessionState(
     _expiry_deadline->store(new_session->expiry_deadline, std::memory_order_relaxed);
   }
 
-  ToggleCollection();
+  ToggleCollection(failures);
 }
 
 void TimeseriesCollector::SetForeground(bool is_foreground) {
-  std::lock_guard lock(_state_mutex);
-  _is_foreground = is_foreground;
-  ToggleCollection();
+  Failures failures;
+  {
+    std::lock_guard lock(_state_mutex);
+    _is_foreground = is_foreground;
+    ToggleCollection(failures);
+  }
+  LogFailures(failures);
 }
 
 void TimeseriesCollector::Shutdown() {
-  std::lock_guard lock(_state_mutex);
-  // A sampling run that saw the expiry may still call OnSessionExpired() once a command
-  // has pushed the deadline back: it must not start collection again
-  _is_shut_down = true;
-  StopCollection();
+  Failures failures;
+  {
+    std::lock_guard lock(_state_mutex);
+    // A sampling run that saw the expiry may still call OnSessionExpired() once a
+    // command has pushed the deadline back: it must not start collection again
+    _is_shut_down = true;
+    StopCollection(failures);
+  }
+  LogFailures(failures);
 }
 
-void TimeseriesCollector::ToggleCollection() {
+void TimeseriesCollector::LogFailures(const Failures& failures) const {
+  if (failures.unscheduled_pipelines > 0) {
+    _logger.Error(
+        "Failed to schedule timeseries sampling",
+        {{"pipelines", std::to_string(failures.unscheduled_pipelines)}}
+    );
+  }
+  if (failures.rejected_batches > 0) {
+    _logger.Error(
+        "Timeseries batch rejected by the context thread; dropping it",
+        {{"batches", std::to_string(failures.rejected_batches)}}
+    );
+  }
+}
+
+void TimeseriesCollector::ToggleCollection(Failures& failures) {
   // The expiry is checked against the clock: RUM only notices it on the next command
   const bool can_collect = !_is_shut_down && _current_session && _is_foreground &&
                            _clock->Now() < _current_session->expiry_deadline;
   if (!can_collect) {
-    StopCollection();
+    StopCollection(failures);
   } else if (_pipelines.empty()) {
-    StartCollection();
+    StartCollection(failures);
   }
 }
 
-void TimeseriesCollector::StartCollection() {
+void TimeseriesCollector::StartCollection(Failures& failures) {
   DATADOG_ASSERT(
       _current_session.has_value(), "timeseries collection requires a session"
   );
@@ -147,36 +182,44 @@ void TimeseriesCollector::StartCollection() {
     const std::optional<Scheduler::TaskId> task_id =
         _scheduler->Schedule(pipeline->Interval(), std::move(task), _sampling_callback);
     // Fails only for an invalid interval, or once the scheduler has stopped, which RUM
-    // does only after dropping the collector. Not logged: _state_mutex is held, and the
-    // application's diagnostic handler may call back into the SDK
+    // does only after dropping the collector. Logged by the caller once _state_mutex is
+    // released
     DATADOG_ASSERT(task_id.has_value(), "failed to schedule timeseries sampling");
     if (!task_id) {
+      failures.unscheduled_pipelines++;
       continue;
     }
     _task_ids.push_back(*task_id);
   }
 }
 
-void TimeseriesCollector::StopCollection() {
+void TimeseriesCollector::StopCollection(Failures& failures) {
   for (const Scheduler::TaskId task_id : _task_ids) {
     _scheduler->Cancel(task_id);
   }
   for (const std::shared_ptr<IPipeline>& pipeline : _pipelines) {
     // Rejected only once the context queue has stopped, which RUM never lets happen
-    // before shutting the collector down. Not logged: _state_mutex is held, and the
-    // application's diagnostic handler may call back into the SDK
+    // before shutting the collector down. Logged by the caller once _state_mutex is
+    // released
     const bool posted = pipeline->Close();
     DATADOG_ASSERT(posted, "timeseries batch rejected by the context thread");
+    if (!posted) {
+      failures.rejected_batches++;
+    }
   }
   _task_ids.clear();
   _pipelines.clear();
 }
 
 void TimeseriesCollector::OnSessionExpired() {
-  std::lock_guard lock(_state_mutex);
-  // Stops collection unless it has already stopped (e.g. the other pipeline's run in
-  // the same tick saw the expiry first) or a command pushed the deadline back
-  ToggleCollection();
+  Failures failures;
+  {
+    std::lock_guard lock(_state_mutex);
+    // Stops collection unless it has already stopped (e.g. the other pipeline's run in
+    // the same tick saw the expiry first) or a command pushed the deadline back
+    ToggleCollection(failures);
+  }
+  LogFailures(failures);
 }
 
 }  // namespace datadog::impl
