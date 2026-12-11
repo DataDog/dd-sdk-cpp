@@ -87,7 +87,7 @@ struct E2E final {
   // As the collector stops a session: cancel the task, then Flush
   void StopSession(Scheduler::TaskId id) {
     CHECK(scheduler.Cancel(id));
-    pipeline->Flush();
+    CHECK(pipeline->Flush());
   }
 
   void CheckTimestampsAndSession() {
@@ -210,7 +210,7 @@ TEST_CASE("Pipeline end-to-end", "[unit][rum][timeseries][thread-safety]") {
     REQUIRE(WaitFor([&] { return reader->reads.load() >= LIMIT + 3; }));
     CHECK(scheduler.Cancel(*id));
     scheduler.Shutdown(true);
-    pipeline->Flush();
+    CHECK(pipeline->Flush());
     pipeline.reset();  // queued writes keep the pipeline alive
 
     REQUIRE(WaitFor([&] { return capture.Count() == 4; }));  // 3 full + 1 partial

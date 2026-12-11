@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -39,7 +40,10 @@ class CountingPipeline final : public IPipeline {
 
   Duration Interval() const override { return _interval; }
   void Execute() override { executes++; }
-  void Flush() override { flushes++; }
+  bool Flush() override {
+    flushes++;
+    return true;
+  }
 
   const TimeseriesBoundSession session;
   size_t executes = 0;
@@ -77,7 +81,6 @@ struct Harness final {
   MockClock clock;
   DiagnosticMessageBuffer diagnostics;
   size_t pipelines_per_session = 2;
-  bool schedule_fails = false;
 
   std::vector<std::shared_ptr<CountingPipeline>> created;
   std::map<Scheduler::TaskId, std::function<void()>> tasks;
@@ -93,9 +96,6 @@ struct Harness final {
     scheduler.on_schedule = [this](
                                 Duration period, std::function<void()> task
                             ) -> std::optional<Scheduler::TaskId> {
-      if (schedule_fails) {
-        return std::nullopt;
-      }
       scheduled_periods.push_back(period);
       const Scheduler::TaskId id = next_task_id++;
       tasks.emplace(id, std::move(task));
@@ -226,20 +226,6 @@ TEST_CASE("TimeseriesCollector session lifecycle", "[unit][rum][timeseries]") {
     REQUIRE(h.created.size() == 4);
     CHECK(TimeseriesCollectorTestAccess::IsCollecting(*h.collector));
     CHECK(h.created[2]->session.session_id == OtherSession());
-  }
-
-  SECTION("M log and skip a pipeline W it cannot be scheduled") {
-    Harness h;
-    h.schedule_fails = true;
-    h.collector->SetSessionState(h.State(SomeSession()));
-
-    CHECK(h.tasks.empty());
-    CHECK(h.diagnostics.error.size() == 2);
-
-    // The pipelines are still flushed when the session ends
-    h.collector->SetSessionState(std::nullopt);
-    CHECK(h.created[0]->flushes == 1);
-    CHECK(h.cancelled.empty());
   }
 
   SECTION("M schedule nothing W the factory creates no pipeline") {

@@ -81,7 +81,7 @@ TEST_CASE("Pipeline", "[unit][rum][timeseries]") {
     Fixture f;
 
     SECTION("M write nothing W buffer is empty") {
-      f.Flush();
+      CHECK(f.Flush());
       CHECK(f.writer_capture.events.empty());
       CHECK(f.factory_state->batches.empty());
     }
@@ -89,7 +89,7 @@ TEST_CASE("Pipeline", "[unit][rum][timeseries]") {
     SECTION("M write it W buffer is partially filled") {
       f.pipeline->Execute();
       f.pipeline->Execute();
-      f.Flush();
+      CHECK(f.Flush());
       REQUIRE(f.factory_state->batches.size() == 1);
       CHECK(f.factory_state->batches[0] == Range(0, 2));
     }
@@ -106,9 +106,37 @@ TEST_CASE("Pipeline", "[unit][rum][timeseries]") {
 
     // The batch is gone, not retried
     f.reject = false;
-    f.Flush();
+    CHECK(f.Flush());
     CHECK(f.posts == 1);
     CHECK(f.writer_capture.events.empty());
+  }
+
+  SECTION("M return false and log nothing W the flush is rejected") {
+    Fixture f;
+    f.Execute(2);
+    f.reject = true;
+
+    CHECK_FALSE(f.Flush());
+
+    CHECK(f.posts == 1);
+    CHECK(f.writer_capture.events.empty());
+    CHECK(f.diagnostics.TotalSize() == 0);
+
+    // The batch is gone, not retried
+    f.reject = false;
+    CHECK(f.Flush());
+    CHECK(f.posts == 1);
+  }
+
+  SECTION("M let the diagnostic handler call back into the pipeline W a post fails") {
+    // A handler logging under the buffer mutex would deadlock on the callback
+    Fixture f;
+    f.reject = true;
+    f.diagnostics_callback = [&f] { CHECK(f.Flush()); };
+
+    f.Execute(3);
+
+    REQUIRE(f.diagnostics.error.size() == 1);
   }
 
   SECTION("M skip the point W reader has no value") {

@@ -399,7 +399,7 @@ TEST_CASE("Pipeline edge cases", "[unit][rum][timeseries]") {
 
     SECTION("M keep the other running W one is flushed") {
       a->Execute();
-      a->Flush();
+      CHECK(a->Flush());
       b->Execute();
       b->Execute();
       b->Execute();

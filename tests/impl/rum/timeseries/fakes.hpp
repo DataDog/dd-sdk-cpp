@@ -248,6 +248,9 @@ struct Fixture final {
   bool reject = false;  // posts fail, as when the context queue is stopped
   std::vector<ContextThreadFunc> held;
   std::atomic<int> posts{0};
+  // Called by the diagnostic handler after it records a message, as an application's
+  // handler calling back into the SDK would be
+  std::function<void()> diagnostics_callback;
 
   explicit Fixture(size_t buffer_size = BUFFER_SIZE) {
     clock.FreezeAtMilliseconds(1000);
@@ -274,7 +277,15 @@ struct Fixture final {
           Run(func);
           return true;
         },
-        diagnostics.CreateTestLogger()
+        DiagnosticLogger(
+            [this, record = diagnostics.CreateHandler()](const DiagnosticMessage& m) {
+              record(m);
+              if (diagnostics_callback) {
+                diagnostics_callback();
+              }
+            },
+            DiagnosticLevel::Debug
+        )
     );
   }
 
@@ -289,7 +300,8 @@ struct Fixture final {
     }
   }
 
-  void Flush() { pipeline->Flush(); }
+  /** Returns false if the batch was rejected (see `reject`). */
+  bool Flush() { return pipeline->Flush(); }
 };
 
 inline std::vector<int64_t> Range(int64_t first, int64_t count) {

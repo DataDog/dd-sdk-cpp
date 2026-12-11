@@ -7,7 +7,6 @@
 #include "datadog/impl/rum/timeseries/collector.hpp"
 
 #include <exception>
-#include <string>
 #include <utility>
 
 #include "datadog/impl/types/assert.hpp"
@@ -58,9 +57,8 @@ TimeseriesCollector::TimeseriesCollector(
 )
     : _pipelines_factory(std::move(pipelines_factory)),
       _scheduler(&scheduler),
-      _sampling_callback(std::make_shared<SamplingCallback>(logger)),
+      _sampling_callback(std::make_shared<SamplingCallback>(std::move(logger))),
       _clock(&clock),
-      _logger(std::move(logger)),
       _is_foreground(is_foreground) {
   DATADOG_ASSERT(_pipelines_factory, "timeseries collector requires a factory");
 }
@@ -146,11 +144,11 @@ void TimeseriesCollector::StartCollection() {
 
     const std::optional<Scheduler::TaskId> task_id =
         _scheduler->Schedule(pipeline->Interval(), std::move(task), _sampling_callback);
+    // Fails only for an invalid interval, or once the scheduler has stopped, which RUM
+    // does only after dropping the collector. Not logged: _state_mutex is held, and the
+    // application's diagnostic handler may call back into the SDK
+    DATADOG_ASSERT(task_id.has_value(), "failed to schedule timeseries sampling");
     if (!task_id) {
-      _logger.Error(
-          "Failed to schedule timeseries sampling",
-          {{"interval_ns", std::to_string(pipeline->Interval().count())}}
-      );
       continue;
     }
     _task_ids.push_back(*task_id);
@@ -162,7 +160,11 @@ void TimeseriesCollector::StopCollection() {
     _scheduler->Cancel(task_id);
   }
   for (const std::shared_ptr<IPipeline>& pipeline : _pipelines) {
-    pipeline->Flush();
+    // Rejected only once the context queue has stopped, which RUM never lets happen
+    // before shutting the collector down. Not logged: _state_mutex is held, and the
+    // application's diagnostic handler may call back into the SDK
+    const bool posted = pipeline->Flush();
+    DATADOG_ASSERT(posted, "timeseries batch rejected by the context thread");
   }
   _task_ids.clear();
   _pipelines.clear();

@@ -117,7 +117,6 @@ class TimeseriesCollector final
   // Receives the result of every sampling run: logs the exceptions
   const std::shared_ptr<Callback<void>> _sampling_callback;
   const platform::IClock* const _clock;
-  const DiagnosticLogger _logger;
   // Expiry deadline of the current session; also read by the sampling runs without
   // taking _state_mutex
   const std::shared_ptr<std::atomic<Timestamp>> _expiry_deadline =

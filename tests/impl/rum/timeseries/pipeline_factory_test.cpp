@@ -92,7 +92,7 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
     CHECK(diagnostics.TotalSize() == 0);
   }
 
-  SECTION("M create nothing and warn W session ID is zero") {
+  SECTION("M create nothing W session ID is zero") {
     DiagnosticMessageBuffer diagnostics;
     const PipelineFactory factory = MakeFactory(TimeseriesConfig{}, diagnostics);
 
@@ -105,8 +105,7 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
         Timestamp{},
     };
     CHECK(factory.Create(zero).empty());
-    CHECK(diagnostics.warning.size() == 1);
-    CHECK(diagnostics.TotalSize() == 1);  // no per-type error: nothing was attempted
+    CHECK(diagnostics.TotalSize() == 0);
   }
 
   SECTION("M create a CPU pipeline W CPU is configured") {
