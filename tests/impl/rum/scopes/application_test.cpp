@@ -8,11 +8,14 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <chrono>
 #include <functional>
+#include <memory>
 #include <string_view>
 
 #include "datadog/rum.hpp"
 
+#include "datadog/impl/core/tracing/network_adapter_state.hpp"
 #include "datadog/impl/rum/rum_context.hpp"
 
 #include "mock/clock.hpp"
@@ -257,6 +260,72 @@ TEST_CASE_METHOD(ApplicationFixture, "RumApplicationScope::Process", "[unit][rum
     REQUIRE(new_session.GetStartReason() == RumSessionPrecondition::MaxDuration);
     REQUIRE(new_session.GetEndReason() == std::nullopt);
   }
+}
+
+TEST_CASE("RumApplicationScope tracing snapshot after session stop", "[unit][rum]") {
+  const float sample_rate = GENERATE(0.0F, 100.0F);
+  const auto end_reason = GENERATE(
+      RumSessionScope::EndReason::Stopped,
+      RumSessionScope::EndReason::TimedOutDueToInactivity,
+      RumSessionScope::EndReason::ExceededMaxDuration
+  );
+  CAPTURE(sample_rate, end_reason);
+  MockClock clock;
+  clock.FreezeAtMilliseconds(1700000000000);
+  RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
+  config.SetSessionSampleRate(sample_rate);
+  auto adapter_state = std::make_shared<NetworkAdapterState>(
+      true, true, TrackingConsent::Granted, "", ""
+  );
+  RumScopeDependencies deps(config, clock, adapter_state);
+  RumApplicationScope scope(deps);
+  const auto writer = MakeTestEventWriter();
+  auto base_params = [&]() { return RumCommandParams(clock.Now(), {}, {}); };
+
+  const DeterministicSampler sampler(INITIAL_SESSION_ID, sample_rate);
+  adapter_state->SetSessionSnapshot(INITIAL_SESSION_ID, sampler);
+  scope.Process(
+      RumCommand::SDKInit(base_params(), INITIAL_SESSION_ID, sampler),
+      MOCK_CONTEXT,
+      writer
+  );
+  REQUIRE(scope.GetActiveSession());
+  REQUIRE(adapter_state->GetSnapshot().session_snapshot);
+
+  if (end_reason == RumSessionScope::EndReason::TimedOutDueToInactivity) {
+    clock.Tick(std::chrono::minutes(16));
+  } else if (end_reason == RumSessionScope::EndReason::ExceededMaxDuration) {
+    for (int i = 0; i < 23; ++i) {
+      clock.Tick(std::chrono::minutes(10));
+      scope.Process(RumCommand::StopAction(base_params(), "foo"), MOCK_CONTEXT, writer);
+    }
+    clock.Tick(std::chrono::minutes(11));
+  }
+
+  scope.Process(RumCommand::StopSession(base_params()), MOCK_CONTEXT, writer);
+  REQUIRE_FALSE(scope.GetActiveSession());
+  REQUIRE(scope.GetMostRecentSession());
+  const RumSessionScope& stopped_session = *scope.GetMostRecentSession();
+  REQUIRE(stopped_session.GetEndReason() == end_reason);
+  REQUIRE_FALSE(adapter_state->GetSnapshot().session_snapshot);
+  REQUIRE(adapter_state->GetSnapshot().rum_enabled);
+
+  scope.Process(RumCommand::StopSession(base_params()), MOCK_CONTEXT, writer);
+  REQUIRE_FALSE(adapter_state->GetSnapshot().session_snapshot);
+
+  scope.Process(
+      RumCommand::StartView(base_params(), "next-view", "Next View"),
+      MOCK_CONTEXT,
+      writer
+  );
+  REQUIRE(scope.GetActiveSession());
+  const RumSessionScope& next_session = *scope.GetActiveSession();
+  const auto next_snapshot = adapter_state->GetSnapshot().session_snapshot;
+  REQUIRE(next_snapshot);
+  REQUIRE(next_snapshot->session_id != INITIAL_SESSION_ID);
+  REQUIRE(next_snapshot->session_id == next_session.GetSessionID());
+  REQUIRE(next_snapshot->sampler.GetSampleRate() == sample_rate);
+  REQUIRE(next_snapshot->sampler.Sample() == next_session.IsSampled());
 }
 
 TEST_CASE("RumApplicationScope session sampling", "[unit][rum]") {

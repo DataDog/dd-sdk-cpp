@@ -7,11 +7,14 @@
 #include "datadog/impl/core/core.hpp"
 
 #include <atomic>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "datadog/uuid.hpp"
 
 #include "datadog/impl/core/feature_message.hpp"
+#include "datadog/impl/core/tracing/network_adapter.hpp"
 
 #include "mock/clock.hpp"
 #include "mock/feature.hpp"
@@ -21,6 +24,8 @@
 #include "support/catch.hpp"
 #include "support/core.hpp"
 #include "support/diagnostics.hpp"
+#include "support/request_trace.hpp"
+#include "support/threading.hpp"
 
 using namespace datadog;
 using namespace datadog::impl;
@@ -42,10 +47,12 @@ static impl::Core _make_core(
           .SetBatchProcessingLevel(BatchProcessingLevel::Low),
       initial_tracking_consent,
       CoreSubsystems(
-          std::make_unique<MockClock>(),
+          std::make_shared<MockClock>(),
           std::move(fs),
           std::make_unique<MockHttpSubsystem>(),
-          std::make_unique<MockSystemInfo>()
+          std::make_unique<MockSystemInfo>(),
+          std::make_shared<MockTraceIDGenerator>(),
+          std::make_shared<MockSpanIDGenerator>()
       )
   );
 }
@@ -61,6 +68,92 @@ class NameConflictFeature : public MockFeature {
       : MockFeature(CreateFeatureId("NAME"), "testfeature")  // same name as above
   {}
 };
+
+TEST_CASE("Core network adapters", "[unit][core][tracing]") {
+  auto test = CoreTestHarness::Init();
+
+  SECTION("M destroy adapters W callers release references") {
+    std::weak_ptr<impl::NetworkAdapter> first;
+    std::weak_ptr<impl::NetworkAdapter> second;
+    {
+      auto first_adapter =
+          test.core.CreateNetworkAdapter(TraceInjectionPolicy::All, 50.0F);
+      auto second_adapter = test.core.CreateNetworkAdapter(
+          TraceInjectionPolicy::Sampled,
+          75.0F,
+          FirstPartyHosts(std::vector<std::string>{"example.com"})
+      );
+      REQUIRE(first_adapter);
+      REQUIRE(second_adapter);
+      REQUIRE(first_adapter != second_adapter);
+      first = first_adapter;
+      second = second_adapter;
+    }
+
+    REQUIRE(first.expired());
+    REQUIRE(second.expired());
+  }
+
+  SECTION("M share generators W adapters are created") {
+    REQUIRE(test.core.RegisterFeature(std::make_shared<TestFeature>()));
+    REQUIRE(test.core.Start());
+    auto create_adapter = [&] {
+      return test.core.CreateNetworkAdapter(
+          TraceInjectionPolicy::All,
+          100.0F,
+          FirstPartyHosts(std::vector<std::string>{"example.com"})
+      );
+    };
+    auto first = create_adapter();
+    auto second = create_adapter();
+    RequireRequestTrace(
+        first->TraceForHostname("example.com"), ExpectedMockRequestTrace()
+    );
+    RequireRequestTrace(
+        first->TraceForHostname("example.com"), ExpectedMockRequestTrace(1)
+    );
+    RequireRequestTrace(
+        second->TraceForHostname("example.com"), ExpectedMockRequestTrace(2)
+    );
+    RequireRequestTrace(
+        first->TraceForHostname("example.com"), ExpectedMockRequestTrace(3)
+    );
+  }
+
+  SECTION("M release sampling provider W an adapter outlives Core") {
+    auto provider = test.core.GetSamplingDecisionProvider();
+    auto adapter = test.core.CreateNetworkAdapter(TraceInjectionPolicy::All, 50.0F);
+
+    REQUIRE(!provider.expired());
+    test._core.reset();
+    REQUIRE(adapter);
+    REQUIRE(provider.expired());
+  }
+
+  SECTION("M keep adapters alive W concurrent callers outlive Core") {
+    std::vector<std::shared_ptr<impl::NetworkAdapter>> adapters(16);
+    auto threads = RunParallel(adapters.size(), [&](size_t i) {
+      adapters[i] = test.core.CreateNetworkAdapter(TraceInjectionPolicy::All, 50.0F);
+    });
+    for (auto& thread : threads) {
+      thread.join();
+    }
+
+    std::vector<std::weak_ptr<impl::NetworkAdapter>> weak_adapters;
+    for (const auto& adapter : adapters) {
+      REQUIRE(adapter);
+      weak_adapters.push_back(adapter);
+    }
+    test._core.reset();
+    for (const auto& adapter : weak_adapters) {
+      REQUIRE(!adapter.expired());
+    }
+    adapters.clear();
+    for (const auto& adapter : weak_adapters) {
+      REQUIRE(adapter.expired());
+    }
+  }
+}
 
 TEST_CASE("Core Lifecycle", "[unit]") {
   // Given a buffer where we'll accumulate all diagnostic messages emitted
@@ -327,10 +420,12 @@ static impl::Core _make_core_with_fs(
           .SetBatchProcessingLevel(BatchProcessingLevel::Low),
       TrackingConsent::Granted,
       CoreSubsystems(
-          std::make_unique<MockClock>(),
+          std::make_shared<MockClock>(),
           std::move(fs),
           std::make_unique<MockHttpSubsystem>(),
-          std::make_unique<MockSystemInfo>()
+          std::make_unique<MockSystemInfo>(),
+          std::make_shared<MockTraceIDGenerator>(),
+          std::make_shared<MockSpanIDGenerator>()
       )
   );
 }

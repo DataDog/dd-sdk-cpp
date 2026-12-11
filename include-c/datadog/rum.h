@@ -14,6 +14,7 @@
 #include "datadog/api.h"
 #include "datadog/attribute.h"
 #include "datadog/core.h"
+#include "datadog/network_instrumentation.h"
 #include "datadog/timestamp.h"
 #include "datadog/uuid.h"
 
@@ -475,6 +476,30 @@ DATADOG_API void dd_rum_start_resource(
 );
 
 /**
+ * Records that the application has initiated an HTTP request, causing that request to
+ * be tracked as a RUM Resource in the context of the current view.
+ *
+ * @param key - An arbitrary string that uniquely identifies this specific HTTP request.
+ *  Must be unique among all concurrent requests. Must be a valid, non-empty string.
+ * @param method - The HTTP request method used.
+ * @param url - The request URL. Conventionally, this is an absolute URL. Must be a
+ *  valid, non-empty string.
+ * @param attributes - An optional set of custom attributes describing the resource,
+ *  provided as a dd_attribute_t value with DD_VALUE_TYPE_OBJECT.
+ * @param trace_context - Distributed tracing context provided by
+ * `dd_network_adapter_trace_for_url` and `dd_network_adapter_trace_for_hostname`. See
+ * the `dd_network_adapter_t` documentation for details.
+ */
+DATADOG_API void dd_rum_start_resource_with_trace_context(
+    dd_rum_t* rum,
+    const char* key,
+    dd_rum_resource_method_t method,
+    const char* url,
+    dd_attribute_t* attributes,
+    const dd_resource_trace_context_t* trace_context
+);
+
+/**
  * Records that an HTTP request has been completed and has received a valid response. A
  * response with a 400-level or 500-level status code is still considered a valid
  * response, provided that the application encountered no errors while processing it.
@@ -499,6 +524,37 @@ DATADOG_API void dd_rum_stop_resource(
     int64_t size,
     dd_rum_resource_type_t type,
     dd_attribute_t* attributes
+);
+
+/**
+ * Records that an HTTP request has been completed and has received a valid response. A
+ * response with a 400-level or 500-level status code is still considered a valid
+ * response, provided that the application encountered no errors while processing it.
+ *
+ * @param key - The unique identifier that was used when the target resource was
+ *  started. Must be a valid, non-empty string.
+ * @param status_code - The HTTP status code received from the response. If unknown,
+ *  supply 0.
+ * @param size - The total size of the resource. Conventionally, this is the decoded
+ *  size of the response body in bytes; i.e. the response size after decompression,
+ *  excluding headers and framing overhead. If unknown, supply -1.
+ * @param type - The kind of resource that was retrieved by this request. If unknown,
+ *  supply DD_RUM_RESOURCE_TYPE_UNKNOWN.
+ * @param attributes - An optional set of custom attributes describing the resource,
+ *  provided as a dd_attribute_t value with DD_VALUE_TYPE_OBJECT, to be merged with any
+ *  custom attribute values provided when the resource was started.
+ * @param trace_context - Distributed tracing context provided by
+ * `dd_network_adapter_trace_for_url` and `dd_network_adapter_trace_for_hostname`. See
+ * the `dd_network_adapter_t` documentation for details.
+ */
+DATADOG_API void dd_rum_stop_resource_with_trace_context(
+    dd_rum_t* rum,
+    const char* key,
+    int32_t status_code,
+    int64_t size,
+    dd_rum_resource_type_t type,
+    dd_attribute_t* attributes,
+    const dd_resource_trace_context_t* trace_context
 );
 
 /**
@@ -530,6 +586,41 @@ DATADOG_API void dd_rum_stop_resource_with_error(
     bool is_network_error,
     int32_t status_code,
     dd_attribute_t* attributes
+);
+
+/**
+ * Records that an HTTP request could not be completed due to an error (and therefore no
+ * response was received), or that processing of the response failed due to an error.
+ *
+ * @param key - The unique identifier that was used when the target resource was
+ *  started. Must be a valid, non-empty string.
+ * @param error_message - A string describing the error. Should be a valid, non-empty
+ *  string.
+ * @param error_type - A name describing the error's type. May be omitted.
+ * @param error_stack_trace - The full text of a stack trace describing the context for
+ *  the error. May be omitted.
+ * @param is_network_error - Whether the request failed due to a network connection
+ *  issue, such as DNS lookup failure, connection timeout, etc. Used to categorize the
+ *  resulting RUM Error in either the "network" or "exception" category.
+ * @param status_code - The HTTP status code received from the response. If unknown, or
+ *  if no response was received, supply 0.
+ * @param attributes - An optional set of custom attributes describing the resource,
+ *  provided as a dd_attribute_t value with DD_VALUE_TYPE_OBJECT, to be merged with any
+ *  custom attribute values provided when the resource was started.
+ * @param trace_context - Distributed tracing context provided by
+ * `dd_network_adapter_trace_for_url` and `dd_network_adapter_trace_for_hostname`. See
+ * the `dd_network_adapter_t` documentation for details.
+ */
+DATADOG_API void dd_rum_stop_resource_with_error_and_trace_context(
+    dd_rum_t* rum,
+    const char* key,
+    const char* error_message,
+    const char* error_type,
+    const char* error_stack_trace,
+    bool is_network_error,
+    int32_t status_code,
+    dd_attribute_t* attributes,
+    const dd_resource_trace_context_t* trace_context
 );
 
 // === RUM app-launch vitals ===

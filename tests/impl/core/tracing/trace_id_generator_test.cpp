@@ -6,14 +6,20 @@
 
 #include "datadog/impl/core/tracing/trace_id_generator.hpp"
 
+#include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 #include "mock/clock.hpp"
+#include "mock/trace_id_generator.hpp"
+#include "support/threading.hpp"
 
 using namespace datadog::impl;
 
@@ -22,10 +28,11 @@ TEST_CASE("DefaultTraceIDGenerator", "[unit][tracing]") {
     constexpr std::size_t RUN_COUNT = 1000;
     constexpr std::size_t MINIMUM_UNIQUE_VALUES = RUN_COUNT * 95 / 100;
 
-    auto clock = datadog::platform::Clock::Init();
+    std::shared_ptr<const datadog::platform::IClock> clock =
+        datadog::platform::Clock::Init();
     REQUIRE(clock != nullptr);
 
-    DefaultTraceIDGenerator generator(*clock);
+    DefaultTraceIDGenerator generator(clock);
     const auto now_in_seconds = std::chrono::duration_cast<std::chrono::seconds>(
         clock->Now().time_since_epoch()
     );
@@ -51,8 +58,8 @@ TEST_CASE("DefaultTraceIDGenerator", "[unit][tracing]") {
   SECTION("M high bits represent the current clock in seconds") {
     constexpr uint32_t KNOWN_SECONDS = 0x12345678;
 
-    MockClock clock;
-    clock.FreezeAt(
+    auto clock = std::make_shared<MockClock>();
+    clock->FreezeAt(
         datadog::Timestamp{datadog::Duration{std::chrono::seconds{KNOWN_SECONDS}}}
     );
 
@@ -62,5 +69,53 @@ TEST_CASE("DefaultTraceIDGenerator", "[unit][tracing]") {
 
     REQUIRE(static_cast<uint32_t>(high >> 32) == KNOWN_SECONDS);
     REQUIRE(static_cast<uint32_t>(high) == 0);
+  }
+
+  SECTION("M retain the clock W its original owner is released") {
+    auto clock = std::make_shared<MockClock>();
+    clock->FreezeAtMilliseconds(0x12345678LL * 1000);
+    const std::weak_ptr<MockClock> weak_clock = clock;
+    auto generator = std::make_shared<DefaultTraceIDGenerator>(clock);
+    clock.reset();
+    REQUIRE_FALSE(weak_clock.expired());
+    REQUIRE(generator->Generate().ToHighHexString() == "1234567800000000");
+    generator.reset();
+    REQUIRE(weak_clock.expired());
+  }
+}
+
+TEST_CASE("TraceID generators concurrency", "[unit][tracing]") {
+  const bool use_mock = GENERATE(false, true);
+  auto clock = std::make_shared<MockClock>();
+  clock->FreezeAtMilliseconds(0x12345678LL * 1000);
+  std::shared_ptr<ITraceIDGenerator> generator;
+  if (use_mock) {
+    generator = std::make_shared<MockTraceIDGenerator>();
+  } else {
+    generator = std::make_shared<DefaultTraceIDGenerator>(clock);
+  }
+  std::array<std::vector<TraceID>, 4> results;
+  auto threads = RunParallel(results.size(), [&](size_t thread_index) {
+    auto& ids = results[thread_index];
+    ids.reserve(1000);
+    for (size_t i = 0; i < 1000; ++i) {
+      ids.push_back(generator->Generate());
+    }
+  });
+  for (auto& thread : threads) thread.join();
+
+  std::unordered_set<std::string> low_values;
+  for (const auto& ids : results) {
+    REQUIRE(ids.size() == 1000);
+    for (const auto& id : ids) {
+      REQUIRE(id.IsValid());
+      REQUIRE(
+          id.ToHighHexString() == (use_mock ? "0123456789abcdef" : "1234567800000000")
+      );
+      REQUIRE(low_values.insert(id.ToLowDecimalString()).second);
+      if (use_mock) {
+        REQUIRE(std::stoull(id.ToLowDecimalString()) <= 4000);
+      }
+    }
   }
 }
