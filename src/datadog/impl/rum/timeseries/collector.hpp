@@ -32,9 +32,11 @@ namespace datadog::impl {
  * not expired, and the application is in the foreground.
  *
  * When these conditions start to hold, pipelines bound to the session are created and
- * scheduled; when they stop holding, the pipelines are cancelled and flushed, then
- * dropped. Cancel() does not wait for a
- * run in progress, so its point may land in the buffer after the flush and is dropped.
+ * scheduled. When any of them stops holding (the session ends or is renewed, the
+ * application leaves the foreground, the session expires, or Shutdown() is called), the
+ * tasks are cancelled and the pipelines closed, which writes what they buffer, then
+ * dropped. Cancel() does not wait for a run already dispatched: that run still reads,
+ * but its closed pipeline drops the point.
  *
  * Without RUM commands, the session expires without RUM noticing (it only checks on the
  * next command). Every sampling run therefore checks the session's expiry deadline

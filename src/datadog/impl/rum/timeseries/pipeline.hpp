@@ -52,20 +52,22 @@ class IPipeline {
 
   /**
    * Scheduler thread. Samples one data point; once the buffer is full, posts it to the
-   * context thread for writing.
+   * context thread for writing. Once closed, drops what it reads.
    */
   virtual void Execute() = 0;
 
   /**
-   * Any thread. Posts whatever is buffered to the context thread for writing. Called
-   * when collection stops, after the scheduled task is cancelled; a point read by an
-   * Execute() still in progress lands in the buffer afterwards.
+   * Any thread. Posts whatever is buffered to the context thread for writing, and ends
+   * the pipeline: from then on, Execute() still reads but drops the point, and does not
+   * register the session as having timeseries. Called when collection stops, after the
+   * scheduled task is cancelled, so that a run the scheduler already dispatched writes
+   * nothing. Later calls post nothing.
    *
    * Returns false if the context thread rejected the batch (e.g. the SDK is stopping):
    * the batch is dropped. Logs nothing, so that the caller can log once it releases
    * its locks: the application's diagnostic handler may call back into the SDK.
    */
-  [[nodiscard]] virtual bool Flush() = 0;
+  [[nodiscard]] virtual bool Close() = 0;
 
  protected:
   IPipeline() = default;
@@ -88,7 +90,7 @@ class IPipeline {
  * buffer mutex, so batches reach the context thread in the order they were drained.
  *
  * A batch is dropped if the context thread rejects it, or if encoding or writing it
- * fails. Execute() and Write() log the failure, never under the buffer mutex; Flush()
+ * fails. Execute() and Write() log the failure, never under the buffer mutex; Close()
  * returns it to its caller.
  */
 template <typename T>
@@ -124,7 +126,6 @@ class Pipeline final : public IPipeline,
     if (!point.has_value()) {
       return;
     }
-    _collected_sessions_registry->SetTimeseriesCollected(_session.session_id);
 
     // Remembered so that the failure is logged once the lock below is released, not
     // right after DrainAndPost(): the application's diagnostic handler may call back
@@ -132,6 +133,13 @@ class Pipeline final : public IPipeline,
     bool posted = true;
     {
       std::lock_guard lock(_buffer_mutex);
+      // Checked under the lock Close() takes: the point either reaches the buffer
+      // before Close() drains it, or is dropped
+      if (_is_closed) {
+        return;
+      }
+      // The registry calls nothing back, so it may be called under the lock
+      _collected_sessions_registry->SetTimeseriesCollected(_session.session_id);
       _buffer.Add(std::move(*point));
       if (_buffer.IsFull()) {
         posted = DrainAndPost();
@@ -144,8 +152,9 @@ class Pipeline final : public IPipeline,
     }
   }
 
-  [[nodiscard]] bool Flush() override {
+  [[nodiscard]] bool Close() override {
     std::lock_guard lock(_buffer_mutex);
+    _is_closed = true;
     return DrainAndPost();
   }
 
@@ -224,6 +233,8 @@ class Pipeline final : public IPipeline,
 
   std::mutex _buffer_mutex;
   Buffer<T> _buffer;  // guarded by _buffer_mutex
+  // Set by Close(): nothing is buffered anymore. Guarded by _buffer_mutex
+  bool _is_closed = false;
 };
 
 }  // namespace datadog::impl

@@ -84,10 +84,10 @@ struct E2E final {
     return WaitFor([&] { return reader->reads.load() >= limit + extra; });
   }
 
-  // As the collector stops a session: cancel the task, then Flush
+  // As the collector stops a session: cancel the task, then Close
   void StopSession(Scheduler::TaskId id) {
     CHECK(scheduler.Cancel(id));
-    CHECK(pipeline->Flush());
+    CHECK(pipeline->Close());
   }
 
   void CheckTimestampsAndSession() {
@@ -210,7 +210,7 @@ TEST_CASE("Pipeline end-to-end", "[unit][rum][timeseries][thread-safety]") {
     REQUIRE(WaitFor([&] { return reader->reads.load() >= LIMIT + 3; }));
     CHECK(scheduler.Cancel(*id));
     scheduler.Shutdown(true);
-    CHECK(pipeline->Flush());
+    CHECK(pipeline->Close());
     pipeline.reset();  // queued writes keep the pipeline alive
 
     REQUIRE(WaitFor([&] { return capture.Count() == 4; }));  // 3 full + 1 partial

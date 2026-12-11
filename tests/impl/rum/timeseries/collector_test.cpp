@@ -40,14 +40,14 @@ class CountingPipeline final : public IPipeline {
 
   Duration Interval() const override { return _interval; }
   void Execute() override { executes++; }
-  bool Flush() override {
-    flushes++;
+  bool Close() override {
+    closes++;
     return true;
   }
 
   const TimeseriesBoundSession session;
   size_t executes = 0;
-  size_t flushes = 0;
+  size_t closes = 0;
 
  private:
   const Duration _interval;
@@ -194,8 +194,8 @@ TEST_CASE("TimeseriesCollector session lifecycle", "[unit][rum][timeseries]") {
     CHECK_FALSE(TimeseriesCollectorTestAccess::IsCollecting(*h.collector));
     CHECK(h.cancelled.size() == 2);
     CHECK(h.tasks.empty());
-    CHECK(h.created[0]->flushes == 1);
-    CHECK(h.created[1]->flushes == 1);
+    CHECK(h.created[0]->closes == 1);
+    CHECK(h.created[1]->closes == 1);
   }
 
   SECTION("M replace the pipelines W the session is renewed") {
@@ -205,10 +205,10 @@ TEST_CASE("TimeseriesCollector session lifecycle", "[unit][rum][timeseries]") {
     h.collector->SetSessionState(h.State(OtherSession()));
 
     REQUIRE(h.created.size() == 4);
-    CHECK(h.created[0]->flushes == 1);
-    CHECK(h.created[1]->flushes == 1);
+    CHECK(h.created[0]->closes == 1);
+    CHECK(h.created[1]->closes == 1);
     CHECK(h.created[2]->session.session_id == OtherSession());
-    CHECK(h.created[2]->flushes == 0);
+    CHECK(h.created[2]->closes == 0);
     CHECK(h.tasks.size() == 2);
 
     h.Tick();
@@ -265,7 +265,7 @@ TEST_CASE("TimeseriesCollector visibility", "[unit][rum][timeseries]") {
 
     CHECK_FALSE(TimeseriesCollectorTestAccess::IsCollecting(*h.collector));
     CHECK(h.cancelled.size() == 2);
-    CHECK(h.created[0]->flushes == 1);
+    CHECK(h.created[0]->closes == 1);
   }
 
   SECTION("M create new pipelines for the same session W the app returns") {
@@ -292,7 +292,7 @@ TEST_CASE("TimeseriesCollector visibility", "[unit][rum][timeseries]") {
     h.collector->SetForeground(false);
     h.collector->SetForeground(false);
     CHECK(h.cancelled.size() == 2);
-    CHECK(h.created[0]->flushes == 1);
+    CHECK(h.created[0]->closes == 1);
   }
 
   SECTION("M start nothing W the app enters the foreground without a session") {
@@ -326,8 +326,8 @@ TEST_CASE("TimeseriesCollector session expiry", "[unit][rum][timeseries]") {
     CHECK(h.TotalExecutes() == 0);
     CHECK_FALSE(TimeseriesCollectorTestAccess::IsCollecting(*h.collector));
     CHECK(h.cancelled.size() == 2);
-    CHECK(h.created[0]->flushes == 1);
-    CHECK(h.created[1]->flushes == 1);
+    CHECK(h.created[0]->closes == 1);
+    CHECK(h.created[1]->closes == 1);
   }
 
   SECTION("M stay stopped W commands keep reporting the expired session") {
@@ -406,7 +406,7 @@ TEST_CASE("TimeseriesCollector shutdown", "[unit][rum][timeseries]") {
 
     CHECK_FALSE(TimeseriesCollectorTestAccess::IsCollecting(*h.collector));
     CHECK(h.cancelled.size() == 2);
-    CHECK(h.created[0]->flushes == 1);
+    CHECK(h.created[0]->closes == 1);
   }
 
   SECTION("M ignore a pending stop request W shut down") {
@@ -417,7 +417,7 @@ TEST_CASE("TimeseriesCollector shutdown", "[unit][rum][timeseries]") {
 
     h.collector->Shutdown();
 
-    CHECK(h.created[0]->flushes == 1);
+    CHECK(h.created[0]->closes == 1);
   }
 
   SECTION("M not restart W a run that saw the expiry resumes after shut down") {
@@ -444,8 +444,8 @@ TEST_CASE("TimeseriesCollector shutdown", "[unit][rum][timeseries]") {
 
     CHECK(h.cancelled.size() == 2);
     CHECK(h.tasks.empty());
-    CHECK(h.created[0]->flushes == 1);
-    CHECK(h.created[1]->flushes == 1);
+    CHECK(h.created[0]->closes == 1);
+    CHECK(h.created[1]->closes == 1);
   }
 
   SECTION("M not cancel or flush again W destroyed after shut down") {
@@ -456,8 +456,8 @@ TEST_CASE("TimeseriesCollector shutdown", "[unit][rum][timeseries]") {
     h.collector.reset();
 
     CHECK(h.cancelled.size() == 2);
-    CHECK(h.created[0]->flushes == 1);
-    CHECK(h.created[1]->flushes == 1);
+    CHECK(h.created[0]->closes == 1);
+    CHECK(h.created[1]->closes == 1);
   }
 
   SECTION("M start nothing W session or visibility changes after shut down") {

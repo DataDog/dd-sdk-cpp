@@ -129,7 +129,9 @@ void TimeseriesCollector::StartCollection() {
 
   const std::weak_ptr<TimeseriesCollector> weak_self = weak_from_this();
   for (const std::shared_ptr<IPipeline>& pipeline : _pipelines) {
-    // The task holds the pipeline: Cancel() does not wait for a run in progress
+    // The task holds the pipeline: Cancel() does not wait for a run already dispatched.
+    // Such a run may even see the next session's deadline, as the deadline is shared,
+    // but its pipeline is closed by then and drops what it reads
     auto task =
         [pipeline, expiry_deadline = _expiry_deadline, clock = _clock, weak_self] {
           if (clock->Now() < expiry_deadline->load(std::memory_order_relaxed)) {
@@ -163,7 +165,7 @@ void TimeseriesCollector::StopCollection() {
     // Rejected only once the context queue has stopped, which RUM never lets happen
     // before shutting the collector down. Not logged: _state_mutex is held, and the
     // application's diagnostic handler may call back into the SDK
-    const bool posted = pipeline->Flush();
+    const bool posted = pipeline->Close();
     DATADOG_ASSERT(posted, "timeseries batch rejected by the context thread");
   }
   _task_ids.clear();

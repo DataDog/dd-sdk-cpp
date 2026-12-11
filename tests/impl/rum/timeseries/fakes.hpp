@@ -301,7 +301,7 @@ struct Fixture final {
   }
 
   /** Returns false if the batch was rejected (see `reject`). */
-  bool Flush() { return pipeline->Flush(); }
+  bool Close() { return pipeline->Close(); }
 };
 
 inline std::vector<int64_t> Range(int64_t first, int64_t count) {
