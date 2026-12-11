@@ -60,7 +60,7 @@ struct E2E final {
     reader = fake_reader.get();
     reader->limit = limit;
     pipeline = Pipeline<int64_t>::Create(
-        BoundSession(),
+        SessionState(),
         std::move(fake_reader),
         std::make_unique<FakeFactory>(factory_state),
         Buffer<int64_t>(buffer_size),
@@ -84,10 +84,10 @@ struct E2E final {
     return WaitFor([&] { return reader->reads.load() >= limit + extra; });
   }
 
-  // As the collector stops a session: cancel the task, then Flush
+  // As the collector stops a session: cancel the task, then Close
   void StopSession(Scheduler::TaskId id) {
     CHECK(scheduler.Cancel(id));
-    pipeline->Flush();
+    CHECK(pipeline->Close());
   }
 
   void CheckTimestampsAndSession() {
@@ -193,7 +193,7 @@ TEST_CASE("Pipeline end-to-end", "[unit][rum][timeseries][thread-safety]") {
     FakeReader* reader = fake_reader.get();
     reader->limit = LIMIT;
     auto pipeline = Pipeline<int64_t>::Create(
-        BoundSession(),
+        SessionState(),
         std::move(fake_reader),
         std::make_unique<FakeFactory>(factory_state),
         Buffer<int64_t>(3),
@@ -210,7 +210,7 @@ TEST_CASE("Pipeline end-to-end", "[unit][rum][timeseries][thread-safety]") {
     REQUIRE(WaitFor([&] { return reader->reads.load() >= LIMIT + 3; }));
     CHECK(scheduler.Cancel(*id));
     scheduler.Shutdown(true);
-    pipeline->Flush();
+    CHECK(pipeline->Close());
     pipeline.reset();  // queued writes keep the pipeline alive
 
     REQUIRE(WaitFor([&] { return capture.Count() == 4; }));  // 3 full + 1 partial

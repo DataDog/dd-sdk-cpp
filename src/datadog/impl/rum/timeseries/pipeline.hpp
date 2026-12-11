@@ -52,16 +52,22 @@ class IPipeline {
 
   /**
    * Scheduler thread. Samples one data point; once the buffer is full, posts it to the
-   * context thread for writing.
+   * context thread for writing. Once closed, drops what it reads.
    */
   virtual void Execute() = 0;
 
   /**
-   * Posts whatever is buffered to the context thread for writing. Called at session
-   * end, after the scheduled task is cancelled; a point read by an Execute() still in
-   * progress lands in the buffer afterwards.
+   * Any thread. Posts whatever is buffered to the context thread for writing, and ends
+   * the pipeline: from then on, Execute() still reads but drops the point, and does not
+   * register the session as having timeseries. Called when collection stops, after the
+   * scheduled task is cancelled, so that a run the scheduler already dispatched writes
+   * nothing. Later calls post nothing.
+   *
+   * Returns false if the context thread rejected the batch (e.g. the SDK is stopping):
+   * the batch is dropped. Logs nothing, so that the caller can log once it releases
+   * its locks: the application's diagnostic handler may call back into the SDK.
    */
-  virtual void Flush() = 0;
+  [[nodiscard]] virtual bool Close() = 0;
 
  protected:
   IPipeline() = default;
@@ -78,12 +84,14 @@ class IPipeline {
  * per full buffer. Every event carries the session the pipeline is bound to, whatever
  * `ctx.rum` says when it is written.
  *
- * Reading happens on the scheduler thread, outside the mutex; encoding and writing on
- * the context thread. DrainAndWrite() moves the buffered points into a posted function,
- * which keeps the pipeline alive until it runs. It posts under the mutex, so batches
- * reach the context thread in the order they were drained.
+ * Reading happens on the scheduler thread, outside the buffer mutex; encoding and
+ * writing on the context thread. DrainAndPost() moves the buffered points into a
+ * posted function, which keeps the pipeline alive until it runs. It posts under the
+ * buffer mutex, so batches reach the context thread in the order they were drained.
  *
- * Every encode or write failure is logged; the batch is dropped.
+ * A batch is dropped if the context thread rejects it, or if encoding or writing it
+ * fails. Execute() and Write() log the failure, never under the buffer mutex; Close()
+ * returns it to its caller.
  */
 template <typename T>
 class Pipeline final : public IPipeline,
@@ -118,18 +126,36 @@ class Pipeline final : public IPipeline,
     if (!point.has_value()) {
       return;
     }
-    _collected_sessions_registry->SetTimeseriesCollected(_session.session_id);
 
-    std::lock_guard lock(_mutex);
-    _buffer.Add(std::move(*point));
-    if (_buffer.IsFull()) {
-      DrainAndWrite();
+    // Remembered so that the failure is logged once the lock below is released, not
+    // right after DrainAndPost(): the application's diagnostic handler may call back
+    // into the SDK, and from there into this pipeline
+    bool posted = true;
+    {
+      std::lock_guard lock(_buffer_mutex);
+      // Checked under the lock Close() takes: the point either reaches the buffer
+      // before Close() drains it, or is dropped
+      if (_is_closed) {
+        return;
+      }
+      // The registry calls nothing back, so it may be called under the lock
+      _collected_sessions_registry->SetTimeseriesCollected(_session.session_id);
+      _buffer.Add(std::move(*point));
+      if (_buffer.IsFull()) {
+        posted = DrainAndPost();
+      }
+    }
+    if (!posted) {
+      _logger.Error(
+          "Failed to post timeseries event to the context thread; dropping batch"
+      );
     }
   }
 
-  void Flush() override {
-    std::lock_guard lock(_mutex);
-    DrainAndWrite();
+  [[nodiscard]] bool Close() override {
+    std::lock_guard lock(_buffer_mutex);
+    _is_closed = true;
+    return DrainAndPost();
   }
 
  private:
@@ -163,23 +189,20 @@ class Pipeline final : public IPipeline,
     );
   }
 
-  // Requires _mutex. Moves the buffered points into a function posted to the context
-  // thread, which writes them as one event. Posts nothing if the buffer is empty
-  void DrainAndWrite() {
+  // Requires _buffer_mutex. Moves the buffered points into a function posted to the
+  // context thread, which writes them as one event. Posts nothing if the buffer is
+  // empty. Returns false if the context thread rejected the function: the points are
+  // dropped. Logs nothing, as the caller holds the lock
+  bool DrainAndPost() {
     std::vector<DataPoint<T>> data_points = _buffer.Drain();
     if (data_points.empty()) {
-      return;
+      return true;
     }
-    const bool posted = _run_on_context_thread(
+    return _run_on_context_thread(
         [self = this->shared_from_this(), data_points = std::move(data_points)](
             const CoreContext& ctx, const EventWriter& writer, const MessagePublisher&
         ) { self->Write(ctx, writer, data_points); }
     );
-    if (!posted) {
-      _logger.Error(
-          "Failed to post timeseries event to the context thread; dropping batch"
-      );
-    }
   }
 
   // Context thread only
@@ -208,8 +231,10 @@ class Pipeline final : public IPipeline,
   const RunOnContextThread _run_on_context_thread;
   const DiagnosticLogger _logger;
 
-  std::mutex _mutex;
-  Buffer<T> _buffer;  // guarded by _mutex
+  std::mutex _buffer_mutex;
+  Buffer<T> _buffer;  // guarded by _buffer_mutex
+  // Set by Close(): nothing is buffered anymore. Guarded by _buffer_mutex
+  bool _is_closed = false;
 };
 
 }  // namespace datadog::impl

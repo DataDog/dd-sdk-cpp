@@ -54,7 +54,7 @@ nlohmann::json EncodeToJson(
 
 TEST_CASE("MemoryEventFactory", "[unit][rum][timeseries]") {
   MemoryEventFactory factory;
-  TimeseriesBoundSession session = BoundSession();
+  TimeseriesBoundSession session = SessionState();
   const std::vector<DataPoint<platform::MemoryUsage>> points{
       Point(1761829844000000001, 100 * MIB, 0),
       Point(1761829845000000002, 1536, 512),

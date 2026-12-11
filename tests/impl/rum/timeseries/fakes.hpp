@@ -93,13 +93,14 @@ inline UUID SomeApplication() {
   return UUID(bytes);
 }
 
-inline TimeseriesBoundSession BoundSession() {
+inline TimeseriesBoundSession SessionState() {
   return TimeseriesBoundSession{
       SomeApplication(),
       SomeSession(),
       RumSessionType::User,
       RumSessionPrecondition::InactivityTimeout,
       25.0f,
+      Timestamp{},
   };
 }
 
@@ -247,13 +248,16 @@ struct Fixture final {
   bool reject = false;  // posts fail, as when the context queue is stopped
   std::vector<ContextThreadFunc> held;
   std::atomic<int> posts{0};
+  // Called by the diagnostic handler after it records a message, as an application's
+  // handler calling back into the SDK would be
+  std::function<void()> diagnostics_callback;
 
   explicit Fixture(size_t buffer_size = BUFFER_SIZE) {
     clock.FreezeAtMilliseconds(1000);
     auto fake_reader = std::make_unique<FakeReader>(clock);
     reader = fake_reader.get();
     pipeline = Pipeline<int64_t>::Create(
-        BoundSession(),
+        SessionState(),
         std::move(fake_reader),
         std::make_unique<FakeFactory>(factory_state),
         Buffer<int64_t>(buffer_size),
@@ -273,7 +277,15 @@ struct Fixture final {
           Run(func);
           return true;
         },
-        diagnostics.CreateTestLogger()
+        DiagnosticLogger(
+            [this, record = diagnostics.CreateHandler()](const DiagnosticMessage& m) {
+              record(m);
+              if (diagnostics_callback) {
+                diagnostics_callback();
+              }
+            },
+            DiagnosticLevel::Debug
+        )
     );
   }
 
@@ -288,7 +300,8 @@ struct Fixture final {
     }
   }
 
-  void Flush() { pipeline->Flush(); }
+  /** Returns false if the batch was rejected (see `reject`). */
+  bool Close() { return pipeline->Close(); }
 };
 
 inline std::vector<int64_t> Range(int64_t first, int64_t count) {

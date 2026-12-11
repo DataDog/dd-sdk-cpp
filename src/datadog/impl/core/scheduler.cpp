@@ -56,6 +56,12 @@ std::optional<Scheduler::TaskId> Scheduler::ScheduleRun(
   return id;
 }
 
+std::optional<Scheduler::TaskId> Scheduler::Schedule(
+    Duration period, Callback<void>::Task task, std::shared_ptr<Callback<void>> callback
+) {
+  return Schedule<void>(period, std::move(task), std::move(callback));
+}
+
 bool Scheduler::Cancel(TaskId id) {
   // No need to wake the thread: if it was waiting for this task, it wakes up at the
   // cancelled deadline, finds nothing due, and goes back to sleep
