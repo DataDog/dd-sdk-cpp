@@ -6,10 +6,15 @@
 
 #pragma once
 
+#include <cstdint>
+#include <set>
 #include <string_view>
+#include <utility>
 
 #include "datadog/rum.h"
 #include "datadog/rum.hpp"
+
+#include "datadog/c/rum_glue.hpp"
 
 namespace datadog {
 
@@ -25,6 +30,19 @@ inline RumContextReceiver RumContextReceiver_FromC(
       receiver(&c_msg, userdata);
     }
   };
+}
+
+inline std::set<TimeseriesType> TimeseriesTypes_FromC(uint32_t mask) {
+  static_assert(DD_RUM_TIMESERIES_TYPE_CPU == (1u << 0));
+  static_assert(DD_RUM_TIMESERIES_TYPE_MEMORY == (1u << 1));
+  std::set<TimeseriesType> types;
+  if ((mask & DD_RUM_TIMESERIES_TYPE_CPU) != 0) {
+    types.insert(TimeseriesType::Cpu);
+  }
+  if ((mask & DD_RUM_TIMESERIES_TYPE_MEMORY) != 0) {
+    types.insert(TimeseriesType::Memory);
+  }
+  return types;
 }
 
 inline RumConfig RumConfig_FromC(const dd_rum_config_t& config) {
@@ -43,6 +61,17 @@ inline RumConfig RumConfig_FromC(const dd_rum_config_t& config) {
     cpp_config.SetContextReceiver(RumContextReceiver_FromC(
         config.context_receiver, config.context_receiver_userdata
     ));
+  }
+
+  // The timeseries field exists only in version 3+ of the struct
+  if (config.version >= 3) {
+    std::set<TimeseriesType> types = TimeseriesTypes_FromC(config.timeseries.types);
+    if (!types.empty()) {
+      cpp_config.SetTimeseriesConfiguration(
+          TimeseriesConfiguration(config.timeseries.initial_is_foreground)
+              .SetTypes(std::move(types))
+      );
+    }
   }
   return cpp_config;
 }

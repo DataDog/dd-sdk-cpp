@@ -20,7 +20,7 @@
 #include "datadog/impl/rum/rum.hpp"
 #include "datadog/impl/rum/types.hpp"
 
-static const uint32_t RUM_CONFIG_VERSION = 2;
+static const uint32_t RUM_CONFIG_VERSION = 3;
 
 static const dd_rum_config_t DEFAULT_RUM_CONFIG = {
     RUM_CONFIG_VERSION,  // version
@@ -28,7 +28,8 @@ static const dd_rum_config_t DEFAULT_RUM_CONFIG = {
     100.0f,              // session_sample_rate
     true,                // track_anonymous_user
     nullptr,             // context_receiver
-    nullptr              // context_receiver_userdata
+    nullptr,             // context_receiver_userdata
+    {0, false}           // timeseries (types == 0: disabled)
 };
 
 // NOLINTBEGIN(cppcoreguidelines-owning-memory)
@@ -80,6 +81,25 @@ void dd_rum_config_set_context_receiver_userdata(
 ) {
   if (config) {
     config->context_receiver_userdata = userdata;
+  }
+}
+
+void dd_rum_timeseries_config_init(
+    dd_rum_timeseries_config_t* config, bool initial_is_foreground
+) {
+  if (config) {
+    config->types = static_cast<uint32_t>(
+        DD_RUM_TIMESERIES_TYPE_CPU | DD_RUM_TIMESERIES_TYPE_MEMORY
+    );
+    config->initial_is_foreground = initial_is_foreground;
+  }
+}
+
+void dd_rum_config_set_timeseries_config(
+    dd_rum_config_t* config, const dd_rum_timeseries_config_t* value
+) {
+  if (config && value) {
+    config->timeseries = *value;
   }
 }
 
@@ -532,6 +552,20 @@ void dd_rum_report_app_fully_displayed(dd_rum_t* rum) {
     return;
   }
   rum->impl->ReportAppFullyDisplayed();
+}
+
+void dd_rum_on_app_foreground(dd_rum_t* rum) {
+  if (!rum || !rum->impl) {
+    return;
+  }
+  rum->impl->OnEnterForeground();
+}
+
+void dd_rum_on_app_background(dd_rum_t* rum) {
+  if (!rum || !rum->impl) {
+    return;
+  }
+  rum->impl->OnEnterBackground();
 }
 
 void dd_rum_start_operation(
