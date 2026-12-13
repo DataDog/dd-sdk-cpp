@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <cstdint>
+#include <set>
 #include <string_view>
 
 #include "datadog/rum.h"
@@ -30,6 +32,19 @@ inline RumContextReceiver RumContextReceiver_FromC(
       receiver(&c_msg, userdata);
     }
   };
+}
+
+inline std::set<TimeseriesType> TimeseriesTypes_FromC(uint32_t mask) {
+  static_assert(DD_RUM_TIMESERIES_TYPE_CPU == (1u << 0));
+  static_assert(DD_RUM_TIMESERIES_TYPE_MEMORY == (1u << 1));
+  std::set<TimeseriesType> types;
+  if ((mask & DD_RUM_TIMESERIES_TYPE_CPU) != 0) {
+    types.insert(TimeseriesType::Cpu);
+  }
+  if ((mask & DD_RUM_TIMESERIES_TYPE_MEMORY) != 0) {
+    types.insert(TimeseriesType::Memory);
+  }
+  return types;
 }
 
 inline RumActionType RumActionType_FromC(dd_rum_action_type_t value) {
