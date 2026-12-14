@@ -79,12 +79,11 @@ class NetworkAdapterState : public SamplingDecisionProvider {
   /**
    * Obtains a network adapter state snapshot.
    *
-   * @important: `cache` will be read and updated if necessary, and can only be accessed
-   * while holding `_mutex`. This method will handle locking automatically, but the
-   * caller may never read or write this object. It should treat it as an opaque object.
-   *
-   * @param cache The network adapter sampler cache, as described above.
-   * @param sample_rate The network adapter sample rate.
+   * @param cache The network adapter sampler cache. `cache` will be read and updated if
+   * necessary, and can only be accessed while holding `_mutex`. This method will handle
+   * locking automatically. The caller should handle it as an opaque object.
+   * @param sample_rate The network adapter sample rate, used to obtain a combined
+   * sample rate.
    *
    * @returns A new state snapshot, including the sampler the adapter should use for the
    * current request.

@@ -68,13 +68,12 @@ NetworkAdapterState::Snapshot NetworkAdapterState::GetSnapshot(
 ) const {
   std::lock_guard lock(_mutex);
 
-  const std::optional<UUID> session_id =
+  const std::optional<UUID> SESSION_ID =
       _session_snapshot ? std::optional<UUID>{_session_snapshot->session_id}
                         : std::nullopt;
 
   // If the cache is not fresh, or not initialized yet, generate the sampler
-  if (cache._session_id != session_id || cache._sampler == nullptr) {
-    cache._session_id = session_id;
+  if (cache._session_id != SESSION_ID || cache._sampler == nullptr) {
     if (_session_snapshot) {
       cache._sampler = std::make_shared<DeterministicSampler>(
           _session_snapshot->sampler.CombineWith(sample_rate)
@@ -82,10 +81,11 @@ NetworkAdapterState::Snapshot NetworkAdapterState::GetSnapshot(
     } else {
       cache._sampler = std::make_shared<RandomSampler>(sample_rate);
     }
+    cache._session_id = SESSION_ID;
   }
 
   return {
-      session_id,
+      SESSION_ID,
       cache._sampler,
       _is_running,
       _rum_enabled,
