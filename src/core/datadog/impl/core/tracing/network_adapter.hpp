@@ -44,11 +44,6 @@ class NetworkAdapter {
  private:
   static constexpr std::string_view RUM_ORIGIN = "rum";
 
-  struct CachedSampler {
-    std::optional<UUID> session_id;
-    std::shared_ptr<ISampler> sampler;
-  };
-
   const TraceInjectionPolicy _policy;
   const float _sample_rate;
   const std::optional<FirstPartyHosts> _first_party_hosts;
