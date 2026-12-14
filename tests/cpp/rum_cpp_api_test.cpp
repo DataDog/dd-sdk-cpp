@@ -4088,10 +4088,16 @@ TEST_CASE("Rum events", "[unit][rum][cpp-api]") {
       // And stop the core to flush all events and HTTP requests
       core->Stop();
 
-      // Then RUM sends 0 or more JSON events
+      // Then RUM sends 0 or more JSON events, as newline-delimited JSON
+      for (const MockHttpRequest& req : test.client.requests) {
+        REQUIRE(
+            req.headers.find("Content-Type: text/plain;charset=UTF-8") !=
+            std::string::npos
+        );
+      }
       nlohmann::json events;
       if (!test.client.requests.empty()) {
-        events = MergeJsonArrays(test.client.requests);
+        events = MergeNdjson(test.client.requests);
       }
 
       // And the assertions in our test case's assert callback hold true

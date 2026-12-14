@@ -4955,10 +4955,16 @@ TEST_CASE("dd_rum events", "[unit][rum][c-api]") {
       // And stop the core to flush all events and HTTP requests
       dd_core_stop(core);
 
-      // Then RUM sends 0 or more JSON events
+      // Then RUM sends 0 or more JSON events, as newline-delimited JSON
+      for (const MockHttpRequest& req : test.client.requests) {
+        REQUIRE(
+            req.headers.find("Content-Type: text/plain;charset=UTF-8") !=
+            std::string::npos
+        );
+      }
       nlohmann::json events;
       if (!test.client.requests.empty()) {
-        events = MergeJsonArrays(test.client.requests);
+        events = MergeNdjson(test.client.requests);
       }
 
       // And the SDK produces no diagnostic errors or warnings

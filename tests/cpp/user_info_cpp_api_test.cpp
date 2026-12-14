@@ -87,7 +87,7 @@ TEST_CASE("Core user info", "[unit][core]" FEATURE_TAGS "[cpp-api]") {
 
     // Extract the raw JSON objects corresponding to each feature's events
     auto log_events = MergeJsonArrays(test.client.requests, "/api/v2/logs");
-    auto rum_events = MergeJsonArrays(test.client.requests, "/api/v2/rum");
+    auto rum_events = MergeNdjson(test.client.requests, "/api/v2/rum");
 
     // Logging should have produced exactly one event, and its user info, if present,
     // should be stored as a property called "usr"
@@ -416,7 +416,7 @@ TEST_CASE(
   core->Stop();
 
   auto log_events = MergeJsonArrays(test.client.requests, "/api/v2/logs");
-  auto rum_events = MergeJsonArrays(test.client.requests, "/api/v2/rum");
+  auto rum_events = MergeNdjson(test.client.requests, "/api/v2/rum");
   REQUIRE(log_events.size() == 1);
   REQUIRE(!rum_events.empty());
 
@@ -474,7 +474,7 @@ TEST_CASE(
   // And both Logging and RUM events carry 'usr' (from the real UserInfo we set), but
   // neither one includes an 'anonymous_id' property
   auto log_events = MergeJsonArrays(test.client.requests, "/api/v2/logs");
-  auto rum_events = MergeJsonArrays(test.client.requests, "/api/v2/rum");
+  auto rum_events = MergeNdjson(test.client.requests, "/api/v2/rum");
   REQUIRE(log_events.size() == 1);
   REQUIRE(!rum_events.empty());
 

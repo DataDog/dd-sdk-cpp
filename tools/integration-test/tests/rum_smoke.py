@@ -68,7 +68,7 @@ async def main(t: TestContext):
 
     assert p.exitcode == 0, f'repl exited with code {p.exitcode}\n{p.stderr}'
 
-    rum_events = [e for req in p.requests if req.url.path == '/api/v2/rum' for e in req.json]
+    rum_events = [e for req in p.requests if req.url.path == '/api/v2/rum' for e in req.ndjson]
     assert len(rum_events) >= 1, f'Expected at least 1 RUM event, got {len(rum_events)}'
 
     views = [e for e in rum_events if e['type'] == 'view']

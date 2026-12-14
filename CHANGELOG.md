@@ -1,3 +1,9 @@
+## 0.12.0
+
+### Fixes
+
+- RUM events are now uploaded to `/api/v2/rum` as newline-delimited JSON, matching the format used by the iOS and Android SDKs.
+
 ## 0.11.0
 
 ### Features

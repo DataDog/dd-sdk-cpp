@@ -47,3 +47,36 @@ inline nlohmann::json MergeJsonArrays(
   }
   return result;
 }
+
+/**
+ * Given any number of mock HTTP requests, parses the recorded requests' bodies,
+ * assuming that each request body contains newline-delimited JSON (one JSON value per
+ * line), then returns an array of the values collected from all requests.
+ */
+inline nlohmann::json MergeNdjson(
+    const std::vector<MockHttpRequest>& requests, std::string_view path = {}
+) {
+  // Collect a flattened array of JSON values from all requests
+  nlohmann::json result = nlohmann::json::array();
+  for (const auto& request : requests) {
+    // If request was aborted, skip parsing
+    if (request.aborted) {
+      continue;
+    }
+
+    // If the caller only wants requests matching a specific path, skip this request if
+    // it doesn't match
+    if (!path.empty() && !request.MatchesPath(path)) {
+      continue;
+    }
+
+    // Each line of the request body MUST be a complete JSON value
+    std::istringstream lines(request.body);
+    std::string line;
+    while (std::getline(lines, line)) {
+      REQUIRE(!line.empty());
+      result.push_back(nlohmann::json::parse(line));
+    }
+  }
+  return result;
+}
