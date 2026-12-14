@@ -264,12 +264,13 @@ TEST_CASE_METHOD(ApplicationFixture, "RumApplicationScope::Process", "[unit][rum
 
 TEST_CASE("RumApplicationScope tracing snapshot after session stop", "[unit][rum]") {
   const float sample_rate = GENERATE(0.0F, 100.0F);
+  const float trace_sample_rate = GENERATE(0.0F, 100.0F);
   const auto end_reason = GENERATE(
       RumSessionScope::EndReason::Stopped,
       RumSessionScope::EndReason::TimedOutDueToInactivity,
       RumSessionScope::EndReason::ExceededMaxDuration
   );
-  CAPTURE(sample_rate, end_reason);
+  CAPTURE(sample_rate, trace_sample_rate, end_reason);
   MockClock clock;
   clock.FreezeAtMilliseconds(1700000000000);
   RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
@@ -281,6 +282,7 @@ TEST_CASE("RumApplicationScope tracing snapshot after session stop", "[unit][rum
   RumApplicationScope scope(deps);
   const auto writer = MakeTestEventWriter();
   auto base_params = [&]() { return RumCommandParams(clock.Now(), {}, {}); };
+  auto cached_sampler = NetworkAdapterState::CachedSampler{};
 
   const DeterministicSampler sampler(INITIAL_SESSION_ID, sample_rate);
   adapter_state->SetSessionSnapshot(INITIAL_SESSION_ID, sampler);
@@ -290,7 +292,7 @@ TEST_CASE("RumApplicationScope tracing snapshot after session stop", "[unit][rum
       writer
   );
   REQUIRE(scope.GetActiveSession());
-  REQUIRE(adapter_state->GetSnapshot().session_snapshot);
+  REQUIRE(adapter_state->GetSnapshot(cached_sampler, trace_sample_rate).session_id);
 
   if (end_reason == RumSessionScope::EndReason::TimedOutDueToInactivity) {
     clock.Tick(std::chrono::minutes(16));
@@ -307,11 +309,15 @@ TEST_CASE("RumApplicationScope tracing snapshot after session stop", "[unit][rum
   REQUIRE(scope.GetMostRecentSession());
   const RumSessionScope& stopped_session = *scope.GetMostRecentSession();
   REQUIRE(stopped_session.GetEndReason() == end_reason);
-  REQUIRE_FALSE(adapter_state->GetSnapshot().session_snapshot);
-  REQUIRE(adapter_state->GetSnapshot().rum_enabled);
+  const auto stopped_snapshot =
+      adapter_state->GetSnapshot(cached_sampler, trace_sample_rate);
+  REQUIRE_FALSE(stopped_snapshot.session_id);
+  REQUIRE(stopped_snapshot.rum_enabled);
 
   scope.Process(RumCommand::StopSession(base_params()), MOCK_CONTEXT, writer);
-  REQUIRE_FALSE(adapter_state->GetSnapshot().session_snapshot);
+  REQUIRE_FALSE(
+      adapter_state->GetSnapshot(cached_sampler, trace_sample_rate).session_id
+  );
 
   scope.Process(
       RumCommand::StartView(base_params(), "next-view", "Next View"),
@@ -320,12 +326,17 @@ TEST_CASE("RumApplicationScope tracing snapshot after session stop", "[unit][rum
   );
   REQUIRE(scope.GetActiveSession());
   const RumSessionScope& next_session = *scope.GetActiveSession();
-  const auto next_snapshot = adapter_state->GetSnapshot().session_snapshot;
-  REQUIRE(next_snapshot);
-  REQUIRE(next_snapshot->session_id != INITIAL_SESSION_ID);
-  REQUIRE(next_snapshot->session_id == next_session.GetSessionID());
-  REQUIRE(next_snapshot->sampler.GetSampleRate() == sample_rate);
-  REQUIRE(next_snapshot->sampler.Sample() == next_session.IsSampled());
+  const auto next_snapshot =
+      adapter_state->GetSnapshot(cached_sampler, trace_sample_rate);
+  REQUIRE(next_snapshot.session_id);
+  REQUIRE(next_snapshot.sampler);
+  REQUIRE(next_snapshot.session_id != INITIAL_SESSION_ID);
+  REQUIRE(next_snapshot.session_id == next_session.GetSessionID());
+  const DeterministicSampler EXPECTED_SAMPLER(
+      next_session.GetSessionID(), sample_rate * trace_sample_rate * 0.01F
+  );
+  REQUIRE(next_snapshot.sampler->GetSampleRate() == EXPECTED_SAMPLER.GetSampleRate());
+  REQUIRE(next_snapshot.sampler->Sample() == EXPECTED_SAMPLER.Sample());
 }
 
 TEST_CASE("RumApplicationScope session sampling", "[unit][rum]") {

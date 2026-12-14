@@ -53,9 +53,19 @@ class NetworkAdapter {
   const std::shared_ptr<ITraceIDGenerator> _trace_id_generator;
   const std::shared_ptr<ISpanIDGenerator> _span_id_generator;
 
-  std::unique_ptr<ISampler> GetSampler(
-      const std::optional<SamplingDecisionProvider::SessionSnapshot>& session_snapshot
-  );
+  /**
+   * Caches the session ID and the sampler used for the adapter tracing.
+   *
+   * Caching the sampler avoids creating a new one combining the session
+   * and trace sampling rates on every request. A reference to this cache
+   * must be passed when obtaining a snapshot from `NetworkAdapterState::GetSnapshot()`.
+   *
+   * @important: This object should only be read and modified by `NetworkAdapterState`
+   * as described above, while its mutex is locked. This is done automatically by
+   * `NetworkAdapterState::GetSnapshot()`. No method in `NetworkAdapter` should
+   * read or write this object, otherwise data races may occur.
+   */
+  NetworkAdapterState::CachedSampler _cached_sampler;
 };
 
 }  // namespace datadog::impl

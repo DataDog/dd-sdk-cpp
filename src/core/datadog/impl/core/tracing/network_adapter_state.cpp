@@ -9,6 +9,8 @@
 #include <mutex>
 #include <utility>
 
+#include "datadog/impl/types/tracing/random_sampler.hpp"
+
 namespace datadog::impl {
 
 NetworkAdapterState::NetworkAdapterState(
@@ -61,10 +63,30 @@ void NetworkAdapterState::ClearSessionSnapshot() {
   _session_snapshot.reset();
 }
 
-NetworkAdapterState::Snapshot NetworkAdapterState::GetSnapshot() const {
+NetworkAdapterState::Snapshot NetworkAdapterState::GetSnapshot(
+    CachedSampler& cache, const float sample_rate
+) const {
   std::lock_guard lock(_mutex);
+
+  const std::optional<UUID> session_id =
+      _session_snapshot ? std::optional<UUID>{_session_snapshot->session_id}
+                        : std::nullopt;
+
+  // If the cache is not fresh, or not initialized yet, generate the sampler
+  if (cache._session_id != session_id || cache._sampler == nullptr) {
+    cache._session_id = session_id;
+    if (_session_snapshot) {
+      cache._sampler = std::make_shared<DeterministicSampler>(
+          _session_snapshot->sampler.CombineWith(sample_rate)
+      );
+    } else {
+      cache._sampler = std::make_shared<RandomSampler>(sample_rate);
+    }
+  }
+
   return {
-      _session_snapshot,
+      session_id,
+      cache._sampler,
       _is_running,
       _rum_enabled,
       _tracking_consent,

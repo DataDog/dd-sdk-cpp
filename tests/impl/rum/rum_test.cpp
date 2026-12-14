@@ -34,6 +34,7 @@ static const RumConfig RUM_CONFIG(APPLICATION_ID);
 
 TEST_CASE("Rum sampling decision provider follows session lifecycle", "[unit][rum]") {
   constexpr float SAMPLE_RATE = 50.0F;
+  constexpr float TRACE_SAMPLE_RATE = 10.0F;
   MockClock clock;
   clock.FreezeAtMilliseconds(1700000000000);
 
@@ -49,9 +50,10 @@ TEST_CASE("Rum sampling decision provider follows session lifecycle", "[unit][ru
       false, false, TrackingConsent::Granted, "", ""
   );
   auto rum = std::make_shared<impl::Rum>(config, clock, adapter_state);
+  auto cached_sampler = NetworkAdapterState::CachedSampler{};
 
-  // Before Rum starting, the decision provider has no session snapshot.
-  REQUIRE(!adapter_state->GetSnapshot().session_snapshot);
+  // Before Rum starting, the decision provider has no session.
+  REQUIRE(!adapter_state->GetSnapshot(cached_sampler, TRACE_SAMPLE_RATE).session_id);
 
   // Start Rum. Published messages of the type that matters to us
   // (RumSessionStateChangedMessage) will be stored in the session_states vector.
@@ -77,12 +79,16 @@ TEST_CASE("Rum sampling decision provider follows session lifecycle", "[unit][ru
 
   // … but since it's done synchronously, we already have the data in the decision
   // provider for the initial session.
-  const auto snapshot = adapter_state->GetSnapshot().session_snapshot;
-  REQUIRE(snapshot);
-  REQUIRE(snapshot->session_id != UUID::Zero);
-  const DeterministicSampler expected_sampler(snapshot->session_id, SAMPLE_RATE);
-  REQUIRE(snapshot->sampler.Sample() == expected_sampler.Sample());
-  REQUIRE(snapshot->sampler.GetRulePSR() == expected_sampler.GetRulePSR());
+  const auto snapshot = adapter_state->GetSnapshot(cached_sampler, TRACE_SAMPLE_RATE);
+  REQUIRE(snapshot.session_id);
+  REQUIRE(snapshot.sampler);
+  REQUIRE(snapshot.session_id != UUID::Zero);
+  const float COMBINED_SAMPLE_RATE = SAMPLE_RATE * TRACE_SAMPLE_RATE * 0.01F;
+  const DeterministicSampler expected_sampler(
+      *snapshot.session_id, COMBINED_SAMPLE_RATE
+  );
+  REQUIRE(snapshot.sampler->Sample() == expected_sampler.Sample());
+  REQUIRE(snapshot.sampler->GetRulePSR() == expected_sampler.GetRulePSR());
 
   auto process_commands = [&]() {
     // This will essentially run the context queue and append all the queued
@@ -108,32 +114,38 @@ TEST_CASE("Rum sampling decision provider follows session lifecycle", "[unit][ru
 
     REQUIRE(session_states.size() == 3);
     const RumSessionState& stopped_session = session_states[1];
-    REQUIRE(stopped_session.session_id == snapshot->session_id);
+    REQUIRE(stopped_session.session_id == snapshot.session_id);
     REQUIRE(!stopped_session.is_active);
 
     const RumSessionState& next_session = session_states[2];
     REQUIRE(next_session.session_id != UUID::Zero);
-    REQUIRE(next_session.session_id != snapshot->session_id);
+    REQUIRE(next_session.session_id != snapshot.session_id);
     REQUIRE(next_session.is_active);
     REQUIRE(!next_session.is_initial_session);
   }
 
   const RumSessionState& initial_session = session_states.front();
-  REQUIRE(initial_session.session_id == snapshot->session_id);
-  REQUIRE(initial_session.is_sampled == snapshot->sampler.Sample());
+  REQUIRE(initial_session.session_id == snapshot.session_id);
+  const DeterministicSampler INITIAL_SESSION_SAMPLER(*snapshot.session_id, SAMPLE_RATE);
+  REQUIRE(initial_session.is_sampled == INITIAL_SESSION_SAMPLER.Sample());
   REQUIRE(initial_session.is_active);
   REQUIRE(initial_session.is_initial_session);
 
-  const auto current_snapshot = adapter_state->GetSnapshot().session_snapshot;
-  REQUIRE(current_snapshot);
-  REQUIRE(current_snapshot->session_id == session_states.back().session_id);
-  REQUIRE(current_snapshot->sampler.Sample() == session_states.back().is_sampled);
-  const DeterministicSampler expected_current_sampler(
-      current_snapshot->session_id, SAMPLE_RATE
+  const auto current_snapshot =
+      adapter_state->GetSnapshot(cached_sampler, TRACE_SAMPLE_RATE);
+  REQUIRE(current_snapshot.session_id);
+  REQUIRE(current_snapshot.sampler);
+  REQUIRE(current_snapshot.session_id == session_states.back().session_id);
+  const DeterministicSampler CURRENT_SESSION_SAMPLER(
+      *current_snapshot.session_id, SAMPLE_RATE
   );
-  REQUIRE(current_snapshot->sampler.Sample() == expected_current_sampler.Sample());
+  REQUIRE(session_states.back().is_sampled == CURRENT_SESSION_SAMPLER.Sample());
+  const DeterministicSampler expected_current_sampler(
+      *current_snapshot.session_id, COMBINED_SAMPLE_RATE
+  );
+  REQUIRE(current_snapshot.sampler->Sample() == expected_current_sampler.Sample());
   REQUIRE(
-      current_snapshot->sampler.GetRulePSR() == expected_current_sampler.GetRulePSR()
+      current_snapshot.sampler->GetRulePSR() == expected_current_sampler.GetRulePSR()
   );
 }
 

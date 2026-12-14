@@ -37,18 +37,6 @@ NetworkAdapter::NetworkAdapter(
       _trace_id_generator(std::move(trace_id_generator)),
       _span_id_generator(std::move(span_id_generator)) {}
 
-std::unique_ptr<ISampler> NetworkAdapter::GetSampler(
-    const std::optional<SamplingDecisionProvider::SessionSnapshot>& session_snapshot
-) {
-  if (session_snapshot) {
-    // TODO(RUM-20697): Avoid creating a sampler every call.
-    return std::make_unique<DeterministicSampler>(
-        session_snapshot->sampler.CombineWith(_sample_rate)
-    );
-  }
-  return std::make_unique<RandomSampler>(_sample_rate);
-}
-
 std::optional<NetworkAdapter::RequestTrace> NetworkAdapter::TraceForUrl(
     std::string_view url
 ) {
@@ -66,19 +54,13 @@ NetworkAdapter::RequestTrace NetworkAdapter::TraceForHostname(
     return {};
   }
 
-  const auto state_snapshot = state->GetSnapshot();
+  const auto state_snapshot = state->GetSnapshot(_cached_sampler, _sample_rate);
   if (state_snapshot.is_running == false ||
       state_snapshot.tracking_consent != TrackingConsent::Granted) {
     return {};
   }
 
-  const auto& session_snapshot = state_snapshot.session_snapshot;
-  std::optional<UUID> session_id;
-  if (session_snapshot) {
-    session_id = session_snapshot->session_id;
-  }
-  std::unique_ptr<ISampler> sampler = GetSampler(session_snapshot);
-  bool sample = sampler->Sample();
+  bool sample = state_snapshot.sampler->Sample();
 
   if (_policy == TraceInjectionPolicy::Sampled && sample == false) {
     return {};
@@ -101,10 +83,10 @@ NetworkAdapter::RequestTrace NetworkAdapter::TraceForHostname(
       _trace_id_generator->Generate(),
       _span_id_generator->Generate(),
       std::nullopt,
-      sampler->GetSampleRate(),
+      state_snapshot.sampler->GetSampleRate(),
       sample ? SamplingPriority::AutoKeep : SamplingPriority::AutoDrop,
       SamplingMechanism::AgentRate,
-      session_id,
+      state_snapshot.session_id,
       state_snapshot.user_id,
       state_snapshot.account_id,
       std::nullopt

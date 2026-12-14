@@ -20,12 +20,41 @@ namespace datadog::impl {
 class NetworkAdapterState : public SamplingDecisionProvider {
  public:
   struct Snapshot {
-    std::optional<SessionSnapshot> session_snapshot;
+    /// The current RUM session ID, or nullopt if no active session exists.
+    std::optional<UUID> session_id;
+    /// Sampler that should be used by a network adapter. It's either a combined
+    /// deterministic sampler if an active RUM session exists, or a random sampler
+    /// otherwise. The shared_ptr always contains a value, it's guaranteed to never be
+    /// `nullptr.`
+    std::shared_ptr<ISampler> sampler;
+    /// Core is running.
     bool is_running;
+    /// RUM is enabled.
     bool rum_enabled;
+    /// The current tracking consent.
     TrackingConsent tracking_consent;
+    /// The current user ID.
     std::string user_id;
+    /// The current account ID.
     std::string account_id;
+  };
+
+  /**
+   * Network Adapters cache their sampler in instances of `CachedSampler`.
+   *
+   * The `CachedSampler` is passed to the `GetSnapshot` method to be read
+   * and updated as necessary.
+   */
+  class CachedSampler {
+   public:
+    CachedSampler() = default;
+
+   private:
+    friend class NetworkAdapterState;
+    friend struct AdapterStateFixture;
+
+    std::optional<UUID> _session_id;
+    std::shared_ptr<ISampler> _sampler;
   };
 
   explicit NetworkAdapterState(
@@ -46,7 +75,21 @@ class NetworkAdapterState : public SamplingDecisionProvider {
       const UUID& session_id, const DeterministicSampler& sampler
   ) override;
   void ClearSessionSnapshot() override;
-  Snapshot GetSnapshot() const;
+
+  /**
+   * Obtains a network adapter state snapshot.
+   *
+   * @important: `cache` will be read and updated if necessary, and can only be accessed
+   * while holding `_mutex`. This method will handle locking automatically, but the
+   * caller may never read or write this object. It should treat it as an opaque object.
+   *
+   * @param cache The network adapter sampler cache, as described above.
+   * @param sample_rate The network adapter sample rate.
+   *
+   * @returns A new state snapshot, including the sampler the adapter should use for the
+   * current request.
+   */
+  Snapshot GetSnapshot(CachedSampler& cache, const float sample_rate) const;
 
  private:
   mutable std::mutex _mutex;
