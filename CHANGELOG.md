@@ -1,8 +1,8 @@
 ## 0.12.0
 
-### Features
+### Fixes
 
-- RUM event batches are now uploaded to `/api/v2/rum` as newline-delimited JSON with `Content-Type: text/plain;charset=UTF-8`, matching the format used by the iOS and Android SDKs.
+- RUM events are now uploaded to `/api/v2/rum` as newline-delimited JSON, matching the format used by the iOS and Android SDKs.
 
 ## 0.11.0
 
