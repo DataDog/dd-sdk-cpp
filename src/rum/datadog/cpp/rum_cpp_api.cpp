@@ -262,7 +262,8 @@ void Rum::StartResource(
     std::string_view key,
     RumResourceMethod method,
     std::string_view url,
-    const Attribute& attributes
+    const Attribute& attributes,
+    const std::optional<ResourceTraceContext>& trace_context
 ) {
   // Require a non-empty resource key and URL
   if (key.empty()) {
@@ -280,7 +281,9 @@ void Rum::StartResource(
   }
 
   if (_impl) {
-    _impl->StartResource(key, impl::RumRequestDetails{method, url}, attributes);
+    _impl->StartResource(
+        key, impl::RumRequestDetails{method, url}, attributes, trace_context
+    );
   }
 }
 
@@ -289,7 +292,8 @@ void Rum::StopResource(
     int32_t status_code,
     int64_t size,
     RumResourceType type,
-    const Attribute& attributes
+    const Attribute& attributes,
+    const std::optional<ResourceTraceContext>& trace_context
 ) {
   // Require a non-empty resource key
   if (key.empty()) {
@@ -302,7 +306,11 @@ void Rum::StopResource(
 
   if (_impl) {
     _impl->StopResource(
-        key, impl::RumResponseDetails{status_code, size, type}, std::nullopt, attributes
+        key,
+        impl::RumResponseDetails{status_code, size, type},
+        std::nullopt,
+        attributes,
+        trace_context
     );
   }
 }
@@ -314,7 +322,8 @@ void Rum::StopResourceWithError(
     std::string_view error_stack_trace,
     bool is_network_error,
     int32_t status_code,
-    const Attribute& attributes
+    const Attribute& attributes,
+    const std::optional<ResourceTraceContext>& trace_context
 ) {
   // Require a non-empty resource key
   if (key.empty()) {
@@ -341,7 +350,8 @@ void Rum::StopResourceWithError(
         impl::RumErrorDetails{
             error_message, error_type, error_stack_trace, is_network_error
         },
-        attributes
+        attributes,
+        trace_context
     );
   }
 }

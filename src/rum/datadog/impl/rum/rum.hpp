@@ -32,7 +32,11 @@ class Core;
  */
 class Rum final : public Feature {
  public:
-  explicit Rum(const RumConfig& config, const platform::IClock& clock);
+  explicit Rum(
+      const RumConfig& config,
+      const platform::IClock& clock,
+      std::weak_ptr<SamplingDecisionProvider> sampling_decision_provider
+  );
 
   /**
    * Creates the RUM feature from `config` and registers it with `core`. This is the
@@ -139,7 +143,8 @@ class Rum final : public Feature {
   void StartResource(
       std::string_view key,
       const RumRequestDetails& request,
-      const Attribute& attributes = Attribute()
+      const Attribute& attributes = Attribute(),
+      const std::optional<ResourceTraceContext>& trace_context = std::nullopt
   );
 
   /**
@@ -150,7 +155,8 @@ class Rum final : public Feature {
       std::string_view key,
       RumResponseDetails response,
       const std::optional<RumErrorDetails>& error = std::nullopt,
-      const Attribute& attributes = Attribute()
+      const Attribute& attributes = Attribute(),
+      const std::optional<ResourceTraceContext>& trace_context = std::nullopt
   );
 
   /**
