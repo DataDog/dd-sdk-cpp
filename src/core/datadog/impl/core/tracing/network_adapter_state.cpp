@@ -41,14 +41,20 @@ void NetworkAdapterState::SetTrackingConsent(TrackingConsent tracking_consent) {
   _tracking_consent = tracking_consent;
 }
 
-void NetworkAdapterState::SetUserId(std::string_view user_id) {
+void NetworkAdapterState::SetUserId(
+    std::string_view user_id, const std::function<void()>& callback
+) {
   std::lock_guard lock(_mutex);
   _user_id = user_id;
+  (callback)();
 }
 
-void NetworkAdapterState::SetAccountId(std::string_view account_id) {
+void NetworkAdapterState::SetAccountId(
+    std::string_view account_id, const std::function<void()>& callback
+) {
   std::lock_guard lock(_mutex);
   _account_id = account_id;
+  (callback)();
 }
 
 void NetworkAdapterState::SetSessionSnapshot(

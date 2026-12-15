@@ -390,12 +390,16 @@ TEST_CASE("NetworkAdapter header formats and identifiers", "[unit][tracing]") {
 
 TEST_CASE("NetworkAdapter latest state and retained results", "[unit][tracing]") {
   AdapterFixture fixture;
+  int callback_count = 0;
+  const auto CALLBACK = [&callback_count]() { ++callback_count; };
   auto adapter = fixture.MakeAdapter(TraceInjectionPolicy::All, 50.0F);
   const auto first_id = *UUID::Parse("00000000-0000-0000-0000-000000000001");
   const auto second_id = *UUID::Parse("00000000-0000-0000-0000-000000000002");
   fixture.state->SetRumEnabled(true);
-  fixture.state->SetUserId("user one");
-  fixture.state->SetAccountId("account,one");
+  fixture.state->SetUserId("user one", CALLBACK);
+  REQUIRE(callback_count == 1);
+  fixture.state->SetAccountId("account,one", CALLBACK);
+  REQUIRE(callback_count == 2);
   fixture.state->SetSessionSnapshot(first_id, DeterministicSampler(first_id, 20.0F));
   const auto first = adapter->TraceForHostname("example.com");
   const auto first_headers = header_values(first);
@@ -406,8 +410,10 @@ TEST_CASE("NetworkAdapter latest state and retained results", "[unit][tracing]")
                            ",user.id=user%20one,account.id=account%2Cone";
   RequireRequestTrace(first, expected_first);
 
-  fixture.state->SetUserId("user-two");
-  fixture.state->SetAccountId("account-two");
+  fixture.state->SetUserId("user-two", CALLBACK);
+  REQUIRE(callback_count == 3);
+  fixture.state->SetAccountId("account-two", CALLBACK);
+  REQUIRE(callback_count == 4);
   fixture.state->SetSessionSnapshot(second_id, DeterministicSampler(second_id, 20.0F));
   const auto second = adapter->TraceForHostname("example.com");
   auto expected_second = ExpectedMockRequestTrace(1);
@@ -418,8 +424,10 @@ TEST_CASE("NetworkAdapter latest state and retained results", "[unit][tracing]")
       "session.id=" + second_id.ToString() + ",user.id=user-two,account.id=account-two";
   RequireRequestTrace(second, expected_second);
 
-  fixture.state->SetUserId("");
-  fixture.state->SetAccountId("");
+  fixture.state->SetUserId("", CALLBACK);
+  REQUIRE(callback_count == 5);
+  fixture.state->SetAccountId("", CALLBACK);
+  REQUIRE(callback_count == 6);
   fixture.state->SetRumEnabled(false);
   auto expected_cleared = ExpectedMockRequestTrace(2);
   expected_cleared.sampled = false;
