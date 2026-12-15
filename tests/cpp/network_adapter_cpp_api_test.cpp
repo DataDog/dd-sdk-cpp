@@ -169,7 +169,7 @@ TEST_CASE("NetworkAdapter public instrumentation", "[unit][tracing][cpp-api]") {
     }
     instrumentation.reset();
     core->Stop();
-    const auto events = MergeJsonArrays(test.client.requests);
+    const auto events = MergeNdjson(test.client.requests);
     size_t resource_count = 0;
     for (const auto& event : events) {
       if (event["type"] == (finish_with_error ? "error" : "resource")) {

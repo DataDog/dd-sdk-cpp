@@ -206,7 +206,7 @@ TEST_CASE("dd_network_adapter instrumentation", "[unit][tracing][c-api]") {
     }
     instrumentation.reset();
     dd_core_stop(core.get());
-    const auto events = MergeJsonArrays(test.client.requests);
+    const auto events = MergeNdjson(test.client.requests);
     size_t resource_count = 0;
     for (const auto& event : events) {
       if (event["type"] == (finish_with_error ? "error" : "resource")) {

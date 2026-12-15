@@ -869,7 +869,7 @@ TEST_CASE("Rum resource trace context", "[unit][rum][cpp-api]") {
   }
   core->Stop();
 
-  const auto events = MergeJsonArrays(test.client.requests);
+  const auto events = MergeNdjson(test.client.requests);
   const auto resources =
       filter_events(finish_with_error ? "error" : "resource", events);
   REQUIRE(resources.size() == 1);
@@ -995,7 +995,7 @@ TEST_CASE("Rum stop resource trace context precedence", "[unit][rum][cpp-api]") 
   core->Stop();
 
   const auto resources = filter_events(
-      finish_with_error ? "error" : "resource", MergeJsonArrays(test.client.requests)
+      finish_with_error ? "error" : "resource", MergeNdjson(test.client.requests)
   );
   REQUIRE(resources.size() == 1);
   for (const auto* key : {"trace_id", "span_id", "parent_span_id", "rule_psr"}) {

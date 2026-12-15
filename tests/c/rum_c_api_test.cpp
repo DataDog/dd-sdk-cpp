@@ -1281,7 +1281,7 @@ TEST_CASE("dd_rum resource trace context", "[unit][rum][c-api]") {
   }
   dd_attribute_free(&stop_attributes);
   dd_core_stop(core);
-  const auto events = MergeJsonArrays(test.client.requests);
+  const auto events = MergeNdjson(test.client.requests);
   dd_rum_destroy(rum);
   dd_core_destroy(core);
 
@@ -1434,7 +1434,7 @@ TEST_CASE("dd_rum stop resource trace context precedence", "[unit][rum][c-api]")
   dd_attribute_free(&stop_attributes);
   stop_context.reset();
   dd_core_stop(core);
-  const auto events = MergeJsonArrays(test.client.requests);
+  const auto events = MergeNdjson(test.client.requests);
   dd_rum_destroy(rum);
   dd_core_destroy(core);
 
