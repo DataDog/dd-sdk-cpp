@@ -73,6 +73,46 @@ class NonSampledSessionFixture : public SessionFixture {
   NonSampledSessionFixture() : SessionFixture(is_session_sampled) {};
 };
 
+TEST_CASE_METHOD(SessionFixture, "RumSessionScope::GetExpiryDeadline", "[unit][rum]") {
+  using std::chrono::hours;
+  using std::chrono::minutes;
+  const Timestamp started_at = clock.Now();
+
+  SECTION("M expire after the inactivity timeout W the session has just started") {
+    REQUIRE(scope.GetExpiryDeadline() == started_at + minutes(15));
+  }
+
+  SECTION("M push the deadline back W a user interaction is processed") {
+    clock.Tick(minutes(10));
+    scope.Process(RumCommand::StopAction(GetBaseParams(), "foo"), context, writer);
+
+    REQUIRE(scope.GetExpiryDeadline() == started_at + minutes(25));
+  }
+
+  SECTION(
+      "M keep the deadline W a command that is not a user interaction is processed"
+  ) {
+    clock.Tick(minutes(10));
+    scope.Process(RumCommand::StopView(GetBaseParams(), "unknown"), context, writer);
+
+    REQUIRE(scope.GetExpiryDeadline() == started_at + minutes(15));
+  }
+
+  SECTION("M cap the deadline at the max session duration W interactions continue") {
+    // Interact every 10 minutes up to T+3h50m: inactivity alone would allow T+4h05m
+    for (int i = 1; i <= 23; i++) {
+      clock.Tick(minutes(10));
+      REQUIRE(
+          scope.Process(
+              RumCommand::StopAction(GetBaseParams(), "foo"), context, writer
+          ) == RumScopeResult::RemainOpen
+      );
+    }
+
+    REQUIRE(scope.GetExpiryDeadline() == started_at + hours(4));
+  }
+}
+
 TEST_CASE_METHOD(SessionFixture, "RumSessionScope::Process", "[unit][rum]") {
   SECTION("M remain open W user interaction is processed within limits") {
     // Given an active RumSessionScope

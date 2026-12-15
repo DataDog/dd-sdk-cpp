@@ -45,8 +45,8 @@ PipelineFactory::PipelineFactory(
 std::vector<std::shared_ptr<IPipeline>> PipelineFactory::Create(
     const TimeseriesBoundSession& session
 ) const {
+  // The collector only passes sampled sessions, which have an ID: this is a safeguard
   if (session.session_id == UUID::Zero) {
-    _logger.Warning("Not creating timeseries pipelines: session ID is not set");
     return {};
   }
 
@@ -62,13 +62,12 @@ std::vector<std::shared_ptr<IPipeline>> PipelineFactory::Create(
         pipeline = CreateMemoryPipeline(session);
         break;
     }
-    if (pipeline == nullptr) {
-      _logger.Error(
-          "Pipeline creation failed", {{"type", TimeseriesType_ToString(type)}}
-      );
-      continue;
+    // Never null today: both helpers return Pipeline<T>::Create(), which allocates with
+    // new. The collector would dereference a null pipeline
+    DATADOG_ASSERT(pipeline != nullptr, "timeseries pipeline creation returned null");
+    if (pipeline != nullptr) {
+      pipelines.push_back(std::move(pipeline));
     }
-    pipelines.push_back(std::move(pipeline));
   }
   return pipelines;
 }

@@ -12,6 +12,7 @@
 #include <exception>
 #include <functional>
 #include <future>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <thread>
@@ -632,5 +633,42 @@ TEST_CASE("Scheduler", "[unit]") {
     // Then every run reaches OnFailure and OnSuccess never runs
     REQUIRE(WaitFor([&] { return callback->failures >= 2; }));
     REQUIRE(callback->successes == 0);
+  }
+
+  SECTION("M run and cancel the task W used through IScheduler") {
+    // Given a scheduler used through its interface, as TimeseriesCollector does
+    std::atomic<int> runs{0};
+    auto callback = std::make_shared<CountingCallback>();
+    Scheduler scheduler;
+    IScheduler& ischeduler = scheduler;
+
+    // When a void task is scheduled through IScheduler::Schedule()
+    const std::optional<IScheduler::TaskId> id =
+        ischeduler.Schedule(1ms, [&] { runs++; }, callback);
+
+    // Then it runs, reporting each run to the callback
+    REQUIRE(id.has_value());
+    REQUIRE(WaitFor([&] { return callback->successes >= 2; }));
+
+    // And IScheduler::Cancel() stops it: at most one run already being dispatched
+    // completes after it returns
+    REQUIRE(ischeduler.Cancel(*id));
+    const int runs_at_cancel = runs;
+    std::this_thread::sleep_for(20ms);
+    REQUIRE(runs <= runs_at_cancel + 1);
+    REQUIRE_FALSE(ischeduler.Cancel(*id));
+  }
+
+  SECTION("M reject the task W scheduled through IScheduler after shutdown") {
+    // Given a scheduler that has been shut down
+    Scheduler scheduler;
+    scheduler.Shutdown(true);
+    IScheduler& ischeduler = scheduler;
+
+    // Then IScheduler::Schedule() rejects the task
+    REQUIRE_FALSE(ischeduler.Schedule(
+                                1ms, [] {}, std::make_shared<CountingCallback>()
+    )
+                      .has_value());
   }
 }

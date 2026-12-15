@@ -308,6 +308,7 @@ target_sources(ddsdkcpp PRIVATE
     datadog/impl/rum/scopes/resource.cpp
     datadog/impl/rum/scopes/session.cpp
     datadog/impl/rum/scopes/view.cpp
+    datadog/impl/rum/timeseries/collector.cpp
     datadog/impl/rum/timeseries/cpu_event_factory.cpp
     datadog/impl/rum/timeseries/cpu_reader.cpp
     datadog/impl/rum/timeseries/memory_event_factory.cpp

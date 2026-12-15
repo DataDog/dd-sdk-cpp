@@ -17,6 +17,7 @@
 #include <thread>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 
 #include "datadog/timestamp.hpp"
 
@@ -68,6 +69,36 @@ class Callback<void> : public CallbackBase {
 };
 
 /**
+ * Runs periodic tasks returning nothing. Lets code that schedules tasks be tested with
+ * a fake, without a real Scheduler and its thread. Its methods are thread-safe.
+ */
+class IScheduler {
+ public:
+  using TaskId = std::uint64_t;
+
+  virtual ~IScheduler() = default;
+
+  /** See Scheduler::Schedule(). */
+  virtual std::optional<TaskId> Schedule(
+      Duration period,
+      Callback<void>::Task task,
+      std::shared_ptr<Callback<void>> callback
+  ) = 0;
+
+  /** See Scheduler::Cancel(). */
+  virtual bool Cancel(TaskId id) = 0;
+
+ protected:
+  IScheduler() = default;
+
+  // Polymorphic base: copying/moving through a base reference would slice
+  IScheduler(const IScheduler&) = delete;
+  IScheduler& operator=(const IScheduler&) = delete;
+  IScheduler(IScheduler&&) = delete;
+  IScheduler& operator=(IScheduler&&) = delete;
+};
+
+/**
  * Runs periodic tasks on a dedicated background thread.
  *
  * The thread sleeps on a condition variable until the earliest task is due (or until
@@ -78,9 +109,9 @@ class Callback<void> : public CallbackBase {
  * Schedule(), Cancel() and Shutdown() are thread-safe. The destructor must not run
  * concurrently with a Shutdown() called from another thread than the scheduler's.
  */
-class Scheduler final {
+class Scheduler final : public IScheduler {
  public:
-  using TaskId = std::uint64_t;
+  using TaskId = IScheduler::TaskId;
 
   /** Longest accepted period; keeps deadline arithmetic far from clock overflow. */
   static constexpr Duration MAX_PERIOD = std::chrono::hours(24 * 365);
@@ -94,7 +125,7 @@ class Scheduler final {
    * from a task on the scheduler thread, which cannot join itself, the thread finishes
    * that run and exits on its own instead.
    */
-  ~Scheduler();
+  ~Scheduler() override;
 
   // Non-copyable: the scheduler owns its thread, so a copy would mean two owners of it.
   // Non-movable: a moved-from object would need null-state handling in every method;
@@ -159,6 +190,13 @@ class Scheduler final {
     );
   }
 
+  /** IScheduler::Schedule(), for tasks returning nothing; see Schedule<T>(). */
+  std::optional<TaskId> Schedule(
+      Duration period,
+      Callback<void>::Task task,
+      std::shared_ptr<Callback<void>> callback
+  ) override;
+
   /**
    * Cancels a scheduled task so it is never dispatched again. Returns false if no such
    * task is scheduled.
@@ -167,7 +205,7 @@ class Scheduler final {
    * execute once after Cancel() returns. The task's closure stays alive until then, so
    * capture state by value or std::shared_ptr rather than by reference.
    */
-  bool Cancel(TaskId id);
+  bool Cancel(TaskId id) override;
 
   /**
    * Stops the scheduler thread and drops all scheduled tasks. A run in progress is not

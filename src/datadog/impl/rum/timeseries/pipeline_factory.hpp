@@ -40,12 +40,12 @@ class PipelineFactory final {
   );
 
   /**
-   * Returns at most one pipeline per type in `config.types`, all bound to `session`:
-   * every event they write carries that session. A type whose pipeline cannot be
-   * created is skipped and logged as an error.
+   * Returns one pipeline per type in `config.types`, all bound to `session`: every
+   * event they write carries that session. Returns an empty vector if
+   * `session.session_id` is UUID::Zero (no session to attach the data to).
    *
-   * Returns an empty vector, logging a warning, if `session.session_id` is
-   * UUID::Zero (no session to attach the data to).
+   * Logs nothing: the collector calls it while holding its lock, and the application's
+   * diagnostic handler may call back into the SDK.
    */
   std::vector<std::shared_ptr<IPipeline>> Create(
       const TimeseriesBoundSession& session

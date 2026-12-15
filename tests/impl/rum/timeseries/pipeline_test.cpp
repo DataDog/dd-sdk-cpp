@@ -77,11 +77,11 @@ TEST_CASE("Pipeline", "[unit][rum][timeseries]") {
     CHECK(session.precondition == RumSessionPrecondition::InactivityTimeout);
   }
 
-  SECTION("M write the partial batch W flushed") {
+  SECTION("M write the partial batch W closed") {
     Fixture f;
 
     SECTION("M write nothing W buffer is empty") {
-      f.Flush();
+      CHECK(f.Close());
       CHECK(f.writer_capture.events.empty());
       CHECK(f.factory_state->batches.empty());
     }
@@ -89,10 +89,22 @@ TEST_CASE("Pipeline", "[unit][rum][timeseries]") {
     SECTION("M write it W buffer is partially filled") {
       f.pipeline->Execute();
       f.pipeline->Execute();
-      f.Flush();
+      CHECK(f.Close());
       REQUIRE(f.factory_state->batches.size() == 1);
       CHECK(f.factory_state->batches[0] == Range(0, 2));
     }
+  }
+
+  SECTION("M drop the points and not register the session W executed after Close") {
+    // A run the scheduler dispatched just before the collector cancelled the task
+    Fixture f;
+    CHECK(f.Close());
+
+    f.Execute(3);  // would fill the buffer
+
+    CHECK(f.posts == 0);
+    CHECK(f.writer_capture.events.empty());
+    CHECK_FALSE(f.collected_sessions_registry->IsTimeseriesCollected(SomeSession()));
   }
 
   SECTION("M log an error and drop the batch W the post is rejected") {
@@ -106,9 +118,37 @@ TEST_CASE("Pipeline", "[unit][rum][timeseries]") {
 
     // The batch is gone, not retried
     f.reject = false;
-    f.Flush();
+    CHECK(f.Close());
     CHECK(f.posts == 1);
     CHECK(f.writer_capture.events.empty());
+  }
+
+  SECTION("M return false and log nothing W the batch posted on close is rejected") {
+    Fixture f;
+    f.Execute(2);
+    f.reject = true;
+
+    CHECK_FALSE(f.Close());
+
+    CHECK(f.posts == 1);
+    CHECK(f.writer_capture.events.empty());
+    CHECK(f.diagnostics.TotalSize() == 0);
+
+    // The batch is gone, not retried
+    f.reject = false;
+    CHECK(f.Close());
+    CHECK(f.posts == 1);
+  }
+
+  SECTION("M let the diagnostic handler call back into the pipeline W a post fails") {
+    // A handler logging under the buffer mutex would deadlock on the callback
+    Fixture f;
+    f.reject = true;
+    f.diagnostics_callback = [&f] { CHECK(f.Close()); };
+
+    f.Execute(3);
+
+    REQUIRE(f.diagnostics.error.size() == 1);
   }
 
   SECTION("M skip the point W reader has no value") {
@@ -155,7 +195,7 @@ TEST_CASE("Pipeline", "[unit][rum][timeseries]") {
       f.pipeline->Execute();
     }
     f.pipeline->Execute();
-    f.Flush();
+    f.Close();
     CHECK(f.writer_capture.events.size() == 3);  // attempted each time
     CHECK(f.diagnostics.error.size() == 3);
   }
@@ -224,15 +264,13 @@ TEST_CASE("Pipeline", "[unit][rum][timeseries]") {
 }
 
 TEST_CASE("Pipeline thread-safety", "[unit][rum][timeseries][thread-safety]") {
-  SECTION(
-      "M keep points in order without loss W Flush runs concurrently with Execute"
-  ) {
+  SECTION("M write the points read before Close in order, once W Close races Execute") {
     Fixture f(7);
     f.hold = true;  // posted batches are collected, then run on the "context thread"
     constexpr int ITERATIONS = 20000;
 
     // Runs the posted batches. Only the executor thread (and the main thread after the
-    // join) calls it, so it stands in for the single context thread. The flusher only
+    // join) calls it, so it stands in for the single context thread. The closer only
     // posts batches and never runs them: it must not contend for anything else, or an
     // unfair mutex (e.g. SRWLOCK on Windows) can starve the executor
     auto drain_posted = [&] {
@@ -254,32 +292,34 @@ TEST_CASE("Pipeline thread-safety", "[unit][rum][timeseries][thread-safety]") {
       }
       done = true;
     });
-    std::thread flusher([&] {
+    std::thread closer([&] {
+      // Closes mid-stream, then keeps closing while the executor still reads
+      while (!done && f.reader->reads.load() < ITERATIONS / 2) {
+        std::this_thread::yield();
+      }
       while (!done) {
-        f.Flush();
+        f.Close();
       }
     });
     executor.join();
-    flusher.join();
-
-    f.Flush();
+    closer.join();
     drain_posted();
 
-    // Batches are written serially, so across all of them the values must be strictly
-    // increasing (that also rules out duplicates), and none may be missing
-    size_t total = 0;
-    int64_t previous = -1;
-    bool increasing = true;
+    // Batches are written serially, and every point buffered before the first Close()
+    // is written while none read afterwards is: the values written are 0, 1, 2... in
+    // order, without a gap or a duplicate
+    int64_t expected = 0;
+    bool gapless = true;
     for (const auto& batch : f.factory_state->batches) {
       CHECK_FALSE(batch.empty());
       for (const int64_t value : batch) {
-        increasing = increasing && value > previous;
-        previous = value;
-        total++;
+        gapless = gapless && value == expected;
+        expected++;
       }
     }
-    CHECK(increasing);
-    CHECK(total == static_cast<size_t>(ITERATIONS));
-    CHECK(previous == ITERATIONS - 1);
+    CHECK(gapless);
+    // The closer started once half of the points were read; the last of them may have
+    // been read during the first Close()
+    CHECK(expected >= ITERATIONS / 2 - 1);
   }
 }

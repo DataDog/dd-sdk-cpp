@@ -65,7 +65,7 @@ struct RunSignal final : Callback<void> {
 
 TEST_CASE("Pipeline session end", "[unit][rum][timeseries][thread-safety]") {
   SECTION(
-      "M write the batch once with the bound session W write request runs after Flush"
+      "M write the batch once with the bound session W write request runs after Close"
   ) {
     Fixture f;
     f.hold = true;
@@ -74,7 +74,7 @@ TEST_CASE("Pipeline session end", "[unit][rum][timeseries][thread-safety]") {
 
     // The session changes under the pipeline's feet; it must not matter
     f.ctx = ContextWithSession(OtherSession());
-    f.Flush();
+    f.Close();
     CHECK(f.writer_capture.Count() == 0);  // the buffer was drained into the request
 
     f.Run(f.held[0]);
@@ -84,7 +84,7 @@ TEST_CASE("Pipeline session end", "[unit][rum][timeseries][thread-safety]") {
     CHECK(f.factory_state->sessions[0].session_id == SomeSession());
   }
 
-  SECTION("M add no empty event W write request runs before Flush") {
+  SECTION("M add no empty event W write request runs before Close") {
     Fixture f;
     f.hold = true;
     f.Execute(3);
@@ -94,14 +94,14 @@ TEST_CASE("Pipeline session end", "[unit][rum][timeseries][thread-safety]") {
     f.Run(f.held[0]);
     REQUIRE(f.writer_capture.Count() == 1);
 
-    f.Flush();
-    CHECK(f.writer_capture.Count() == 1);  // Flush adds no empty event
+    f.Close();
+    CHECK(f.writer_capture.Count() == 1);  // Close adds no empty event
     REQUIRE(f.factory_state->batches.size() == 1);
     CHECK(f.factory_state->batches[0] == Range(0, 3));
     CHECK(f.factory_state->sessions[0].session_id == SomeSession());
   }
 
-  SECTION("M write every batch in order W queued requests run before Flush") {
+  SECTION("M write every batch in order W queued requests run before Close") {
     Fixture f;
     f.hold = true;
     f.Execute(7);
@@ -112,15 +112,15 @@ TEST_CASE("Pipeline session end", "[unit][rum][timeseries][thread-safety]") {
       f.Run(func);
     }
     f.hold = false;
-    f.Flush();
+    f.Close();
     REQUIRE(f.factory_state->batches.size() == 3);
     CHECK(f.factory_state->batches[0] == Range(0, 3));
     CHECK(f.factory_state->batches[1] == Range(3, 3));
     CHECK(f.factory_state->batches[2] == Range(6, 1));
   }
 
-  SECTION("M write the late point W it fills the buffer after Flush") {
-    // Buffer size 1: the point read after Flush() fills the buffer and is posted
+  SECTION("M drop the late point W it would fill the buffer after Close") {
+    // Buffer size 1: the point read during Close() would be posted at once
     Fixture f(1);
     Gate gate;
     std::atomic<bool> first{true};
@@ -140,20 +140,19 @@ TEST_CASE("Pipeline session end", "[unit][rum][timeseries][thread-safety]") {
 
     // Session stop, as the collector does it
     CHECK(scheduler.Cancel(*id));
-    f.Flush();
-    CHECK(f.writer_capture.Count() == 0);
+    CHECK(f.Close());
 
     gate.Release();
     REQUIRE(WaitFor([&] { return signal->runs.load() >= 1; }));
     scheduler.Shutdown(true);
 
-    // The late point is written, still with the bound session
-    REQUIRE(f.writer_capture.Count() == 1);
-    CHECK(f.factory_state->sessions[0].session_id == SomeSession());
-    f.writer_capture.CheckCleanWrites();
+    // The late point is neither written nor counted for the session
+    CHECK(f.posts == 0);
+    CHECK(f.writer_capture.Count() == 0);
+    CHECK_FALSE(f.collected_sessions_registry->IsTimeseriesCollected(SomeSession()));
   }
 
-  SECTION("M keep the late point buffered W it does not fill the buffer after Flush") {
+  SECTION("M drop the late point W it would stay buffered after Close") {
     Fixture f(3);
     f.Execute(1);  // point 0 is buffered
 
@@ -173,22 +172,19 @@ TEST_CASE("Pipeline session end", "[unit][rum][timeseries][thread-safety]") {
     REQUIRE(gate.WaitEntered());
 
     CHECK(scheduler.Cancel(*id));
-    f.Flush();
+    CHECK(f.Close());
     REQUIRE(f.writer_capture.Count() == 1);
 
     gate.Release();
     REQUIRE(WaitFor([&] { return signal->runs.load() >= 1; }));
     scheduler.Shutdown(true);
 
-    // Point 1 lands in the buffer after Flush(): nothing writes it unless the pipeline
-    // is flushed again (accepted loss of at most one point per session end)
+    // Point 1 was read during Close(): it is not buffered, so closing again writes
+    // nothing
+    CHECK(f.Close());
     CHECK(f.writer_capture.Count() == 1);
     REQUIRE(f.factory_state->batches.size() == 1);
     CHECK(f.factory_state->batches[0] == Range(0, 1));
-
-    f.Flush();
-    REQUIRE(f.factory_state->batches.size() == 2);
-    CHECK(f.factory_state->batches[1] == Range(1, 1));  // no duplicate, in order
   }
 
   SECTION("M write with the bound session W ctx.rum differs") {
@@ -229,17 +225,14 @@ TEST_CASE("Pipeline session end", "[unit][rum][timeseries][thread-safety]") {
 }
 
 TEST_CASE("Pipeline edge cases", "[unit][rum][timeseries]") {
-  SECTION("M keep running W flushed") {
+  SECTION("M write the buffered points once W closed twice") {
     Fixture f;
     f.Execute(2);
-    f.Flush();
-    f.Flush();  // nothing left: no empty event
-    REQUIRE(f.writer_capture.Count() == 1);
+    CHECK(f.Close());
+    CHECK(f.Close());  // nothing left: no empty event
 
-    f.Execute(3);
-    REQUIRE(f.writer_capture.Count() == 2);
+    REQUIRE(f.writer_capture.Count() == 1);
     CHECK(f.factory_state->batches[0] == Range(0, 2));
-    CHECK(f.factory_state->batches[1] == Range(2, 3));
   }
 
   SECTION("M write one event per point W buffer size is 1") {
@@ -265,7 +258,7 @@ TEST_CASE("Pipeline edge cases", "[unit][rum][timeseries]") {
 
     f.reader->available = true;
     f.Execute(3);
-    f.Flush();
+    f.Close();
     REQUIRE(f.writer_capture.Count() == 3);
     for (const auto& batch : f.factory_state->batches) {
       CHECK_FALSE(batch.empty());
@@ -368,7 +361,7 @@ TEST_CASE("Pipeline edge cases", "[unit][rum][timeseries]") {
 
     auto make = [&](std::shared_ptr<FactoryState> state) {
       return Pipeline<int64_t>::Create(
-          BoundSession(),
+          SessionState(),
           std::make_unique<FakeReader>(clock),
           std::make_unique<FakeFactory>(std::move(state)),
           Buffer<int64_t>(3),
@@ -397,9 +390,9 @@ TEST_CASE("Pipeline edge cases", "[unit][rum][timeseries]") {
       CHECK(state_b->batches[0] == Range(0, 3));
     }
 
-    SECTION("M keep the other running W one is flushed") {
+    SECTION("M keep the other running W one is closed") {
       a->Execute();
-      a->Flush();
+      CHECK(a->Close());
       b->Execute();
       b->Execute();
       b->Execute();

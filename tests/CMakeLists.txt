@@ -109,6 +109,7 @@ add_executable(tests
     impl/rum/scopes/session_test.cpp
     impl/rum/scopes/view_test.cpp
     impl/rum/timeseries/buffer_test.cpp
+    impl/rum/timeseries/collector_test.cpp
     impl/rum/timeseries/cpu_event_factory_test.cpp
     impl/rum/timeseries/cpu_reader_test.cpp
     impl/rum/timeseries/data_points_reader_test.cpp
