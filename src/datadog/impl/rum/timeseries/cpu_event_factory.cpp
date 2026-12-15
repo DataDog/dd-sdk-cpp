@@ -6,6 +6,7 @@
 
 #include "datadog/impl/rum/timeseries/cpu_event_factory.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -40,8 +41,16 @@ std::optional<std::string_view> CpuEventFactory::Encode(
     return std::nullopt;
   }
 
-  const Timestamp start = timestamps.front().value;
-  const Timestamp end = timestamps.back().value;
+  // Wall-clock timestamps may go backward within a batch (see DataPointsReader), and
+  // the points keep their order: the bounds are the extrema, so that the interval
+  // contains every point. The event is dated at the start of the batch
+  const auto [earliest, latest] = std::minmax_element(
+      timestamps.begin(),
+      timestamps.end(),
+      [](const NanoTimestamp& a, const NanoTimestamp& b) { return a.value < b.value; }
+  );
+  const Timestamp start = earliest->value;
+  const Timestamp end = latest->value;
   RumTimeseriesCpuEvent ev{
       start,
       session.application_id,

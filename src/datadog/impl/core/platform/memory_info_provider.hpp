@@ -8,9 +8,6 @@
 
 #include <cstdint>
 #include <optional>
-#ifdef __linux__
-#include <string>
-#endif
 
 namespace datadog::platform {
 
@@ -49,7 +46,8 @@ class IMemoryInfoProvider {
  * The implementation for the platform the SDK runs on, defined in
  * memory_info_provider_<platform>.cpp:
  *  - Linux: RssAnon (VmRSS before kernel 4.5) + VmSwap from /proc/self/status, as
- *    Android vitals does; non-resident is VmSwap, 0 if the line is missing;
+ *    Android vitals does; non-resident is VmSwap, 0 if the line is missing (see
+ *    ParseProcStatusMemory());
  *  - macOS: phys_footprint from task_info(TASK_VM_INFO); non-resident is the
  *    compressed memory, as on iOS;
  *  - Windows: PrivateUsage (commit charge); non-resident is not reported, since
@@ -57,23 +55,7 @@ class IMemoryInfoProvider {
  */
 class MemoryInfoProvider final : public IMemoryInfoProvider {
  public:
-  MemoryInfoProvider() = default;
-#ifdef __linux__
-  /**
-   * Test-only: reads `status_path` instead of /proc/self/status. The parsing of the
-   * status file stays private to memory_info_provider_linux.cpp, so the tests cover
-   * its edge cases (missing RssAnon or VmSwap, malformed lines, a long Groups line)
-   * through Usage(), with a crafted file. The SDK always uses the default constructor.
-   */
-  explicit MemoryInfoProvider(std::string status_path);
-#endif
-
   std::optional<MemoryUsage> Usage() const override;
-
-#ifdef __linux__
- private:
-  std::string _status_path = "/proc/self/status";
-#endif
 };
 
 }  // namespace datadog::platform
