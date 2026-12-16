@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -21,24 +22,77 @@ class CrashReporting;
 }  // namespace impl
 
 /**
+ * Identifies a crash handler implementation: the mechanism that detects crashes in the
+ * application's process and records them for upload to Datadog.
+ *
+ * Which handlers are available depends on the CMake option DD_CRASH_MODE that the SDK
+ * was built with. Modes are additive:
+ *
+ * | DD_CRASH_MODE | Inprocess | Crashpad |
+ * |---------------|-----------|----------|
+ * | noop          |           |          |
+ * | inprocess     | yes       |          |
+ * | crashpad      | yes       | yes      |
+ */
+enum class CrashHandler : uint8_t {
+  /**
+   * No crash handler: crashes in the current process aren't reported. Crash reports
+   * left behind by previous processes are still uploaded.
+   */
+  None,
+
+  /**
+   * In-process handler: captures the callstack of the crashing thread from a signal
+   * handler (POSIX) or unhandled-exception filter (Windows) in the crashing process,
+   * and uploads the report on the application's next launch.
+   */
+  Inprocess,
+
+  /**
+   * Crashpad handler: launches a `crashpad_handler` process alongside the application,
+   * which captures a minidump of the crashing process and uploads it immediately. The
+   * `crashpad_handler` executable must be deployed with the application.
+   */
+  Crashpad,
+};
+
+/**
+ * Describes the crash handler that the Crash Reporting feature selected when it was
+ * registered, as returned by CrashReporting::GetHandlerStatus().
+ */
+struct CrashHandlerStatus {
+  /** The handler that was selected. */
+  CrashHandler handler;
+
+  /** Whether the selected handler initialized and is detecting crashes. */
+  bool is_active;
+};
+
+/**
  * Configures the Crash Reporting feature.
  *
- * The exact crash reporting mechanism varies depending on which crash handler
- * implementation the SDK is built with, controllable via the CMake option
- * DD_CRASH_MODE:
+ * No crash handler is enabled by default: call EnableHandler() for each handler your
+ * application can use. When the feature is registered, the SDK selects one of the
+ * enabled handlers, in this order:
  *
- * - DD_CRASH_MODE=noop
- *   - Renders Crash Reporting inert: API remains usable but all calls are no-ops.
+ * 1. CrashHandler::Crashpad, if it's enabled, compiled into the SDK, and usable: the
+ *    `crashpad_handler` executable exists (see SetHandlerExePath()), and, on macOS, the
+ *    application isn't running in the App Sandbox, which prevents launching it.
+ * 2. Otherwise, CrashHandler::Inprocess, if it's enabled and compiled into the SDK.
+ * 3. Otherwise, CrashHandler::None.
  *
- * - DD_CRASH_MODE=inprocess
- *   - This is the default option, and the option used for pre-built SDK binaries.
- *   - Captures the callstack for the crashing thread only.
- *   - Uploads reports to Datadog on the next application launch.
+ * The SDK falls back from Crashpad to the in-process handler only if your application
+ * enables both. It doesn't fall back if the selected handler is usable but then fails
+ * to start: in that case, no handler is active. Use CrashReporting::GetHandlerStatus()
+ * to find out which handler was selected and whether it's active.
  *
- * - DD_CRASH_MODE=crashpad
- *   - This option is NOT YET SUPPORTED.
- *   - Includes Crashpad in the SDK build; requires targeting C++20 and distributing a
- *     crashpad_handler with your application; does not yet upload reports to Datadog.
+ * The SDK doesn't detect or disable crash handlers installed by other code. If your
+ * application runs inside an engine or framework that installs its own crash handler
+ * (e.g. a game engine), decide which one should report crashes. The in-process handler
+ * forwards each crash to the signal handlers (POSIX) or unhandled-exception filter
+ * (Windows) that were installed before it, so registering Crash Reporting after the
+ * engine installs its handler lets both see the crash. A handler installed after the
+ * SDK's may replace it.
  */
 struct CrashReportingConfig {
   friend class CrashReporting;
@@ -46,10 +100,12 @@ struct CrashReportingConfig {
 
  private:
   std::string handler_exe_path;
+  uint8_t enabled_handlers;
 
  public:
   /**
-   * Initializes a new Crash Reporting configuration object with default values.
+   * Initializes a new Crash Reporting configuration object with default values, which
+   * enable no crash handler.
    */
   DATADOG_API CrashReportingConfig();
 
@@ -63,15 +119,26 @@ struct CrashReportingConfig {
   DATADOG_API CrashReportingConfig& operator=(CrashReportingConfig&&) noexcept;
 
   /**
-   * Sets the path to the crash handler executable, overriding the default path.
+   * Allows the SDK to select `handler` when the feature is registered. See
+   * CrashReportingConfig for how the SDK selects among enabled handlers.
    *
-   * If using DD_CRASH_MODE=crashpad (not yet supported), you may supply the full path
-   * to the crashpad_handler executable to be launched alongside your application. By
-   * default, the SDK will look for a file named 'crashpad_handler' (POSIX) or
-   * 'crashpad_handler.exe' (Windows) in the same directory as your application's
-   * executable.
+   * Returns true if `handler` is compiled into this SDK build and is now enabled.
+   * Returns false, leaving the config unchanged, if `handler` is CrashHandler::None or
+   * isn't compiled into this SDK build (see CrashHandler for which DD_CRASH_MODE
+   * includes it).
+   */
+  DATADOG_API bool EnableHandler(CrashHandler handler);
+
+  /**
+   * Sets the path to the `crashpad_handler` executable, overriding the default path.
    *
-   * If using DD_CRASH_MODE=noop or DD_CRASH_MODE=inprocess, this value is ignored.
+   * By default, the SDK looks for a file named `crashpad_handler` (POSIX) or
+   * `crashpad_handler.exe` (Windows) in the same directory as your application's
+   * executable. Supply the full path if you deploy it elsewhere. If no file exists at
+   * the resulting path, the SDK doesn't select CrashHandler::Crashpad.
+   *
+   * Only CrashHandler::Crashpad uses this value. An empty value restores the default
+   * path.
    */
   DATADOG_API CrashReportingConfig& SetHandlerExePath(std::string_view value);
 };
@@ -105,6 +172,17 @@ class CrashReporting {
       const std::shared_ptr<class Core>& core,
       const CrashReportingConfig& config = CrashReportingConfig()
   );
+
+  /**
+   * Returns the crash handler that was selected the first time Crash Reporting was
+   * registered in this process, and whether it's active. Only one crash handler can be
+   * installed per process, so every CrashReporting instance returns the same status,
+   * including instances returned from later calls to Register().
+   *
+   * Before Crash Reporting is first registered, returns `{CrashHandler::None, false}`.
+   * Safe to call from any thread.
+   */
+  DATADOG_API CrashHandlerStatus GetHandlerStatus() const;
 
  private:
   // Forbid copying/moving: we use std::shared_ptr<CrashReporting> at the API boundary

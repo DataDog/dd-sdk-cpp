@@ -11,7 +11,8 @@ import uuid
 
 from lib.test import TestContext
 
-# This test only runs when the SDK was compiled with DD_CRASH_MODE=inprocess
+# This test runs when the SDK was compiled with the in-process handler, i.e. with
+# DD_CRASH_MODE=inprocess or crashpad; only the in-process handler is enabled
 CRASH_MODE = 'inprocess'
 
 # The deliberate crash is undefined behavior that UBSan reports and aborts on before the
@@ -30,7 +31,7 @@ async def main(t: TestContext):
     set-config client-token fake-client-token
     set-config rum-application-id a991ca10-4004-4004-4004-beefbeefbeef
     create-core tracking-consent:granted
-    register-crash-reporting
+    register-crash-reporting handlers:inprocess
     register-rum
     start-core
     set-account-info acct-456 name:"Bits"
@@ -75,7 +76,7 @@ async def main(t: TestContext):
     set-config rum-application-id a991ca10-4004-4004-4004-beefbeefbeef
     set-config flush-on-stop
     create-core tracking-consent:granted
-    register-crash-reporting
+    register-crash-reporting handlers:inprocess
     register-rum
     start-core
     sleep 10

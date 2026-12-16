@@ -33,6 +33,10 @@ CrashReporting::CrashReporting(
   _crash_storage_dir_path.MustSet(crash_storage_dir_path);
 }
 
+CrashHandlerStatus CrashReporting::GetHandlerStatus() {
+  return GetCrashHandlerStatus();
+}
+
 std::shared_ptr<CrashReporting> CrashReporting::CreateAndRegister(
     Core& core, const CrashReportingConfig& config, const DiagnosticLogger& logger
 ) {
@@ -43,11 +47,13 @@ std::shared_ptr<CrashReporting> CrashReporting::CreateAndRegister(
     return nullptr;
   }
 
-  // Initialize an ICrashHandler implementation and get a pointer to the global handler
-  // instance, which persists throughout the lifetime of the process: this will only
-  // return a valid pointer the first time it's called, ensuring that only a single
-  // instance of the CrashReporting feature is empowered to handle and upload crashes
-  ICrashHandler* handler = CrashHandler::InitializeOnce(
+  // Select and initialize an ICrashHandler implementation and get a pointer to the
+  // global handler instance, which persists throughout the lifetime of the process:
+  // this will only return a valid pointer the first time it's called, ensuring that
+  // only a single instance of the CrashReporting feature is empowered to handle and
+  // upload crashes
+  ICrashHandler* handler = InitializeCrashHandlerOnce(
+      config.enabled_handlers,
       logger,
       core.GetFilesystem(),
       storage->GetPath(),
@@ -56,8 +62,8 @@ std::shared_ptr<CrashReporting> CrashReporting::CreateAndRegister(
       core.GetClientToken()
   );
 
-  // If handler initialization failed, or if crash reporting is being enabled for an SDK
-  // instance after the first, create no feature
+  // If crash reporting is being enabled for an SDK instance after the first, create no
+  // feature
   if (!handler) {
     return nullptr;
   }

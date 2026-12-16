@@ -178,6 +178,9 @@ CommandResult Handle(State& state, const CommandInput& input) {
   if (input.Peek() == "register-crash-reporting") {
     return HandleRegisterCrashReporting(state, input.Shift());
   }
+  if (input.Peek() == "get-crash-handler-status") {
+    return HandleGetCrashHandlerStatus(state, input.Shift());
+  }
   if (input.Peek() == "crash") {
     return HandleCrash(state, input.Shift());
   }
