@@ -1072,7 +1072,7 @@ class InProcessCrashHandler final : public ICrashHandler {
   std::vector<char> _context_encode_buf;
 };
 
-std::unique_ptr<ICrashHandler> CrashHandler::Create() {
+std::unique_ptr<ICrashHandler> CrashHandlerFactory::CreateInprocess() {
   // Construct a new POSIX in-process crash handler
   return std::make_unique<InProcessCrashHandler>();
 }

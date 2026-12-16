@@ -24,6 +24,7 @@
 
 #include "datadog.hpp"
 
+#include "repl/buffer.hpp"
 #include "repl/commands.hpp"
 #include "repl/state.hpp"
 
@@ -125,21 +126,82 @@ void IntentionalCrash_BadSdkDtor_ThreadMain(State& state) {
 
 // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
 
+std::optional<datadog::CrashHandler> ParseCrashHandler(std::string_view name) {
+  if (name == "inprocess") {
+    return datadog::CrashHandler::Inprocess;
+  }
+  if (name == "crashpad") {
+    return datadog::CrashHandler::Crashpad;
+  }
+  return std::nullopt;
+}
+
+const char* CrashHandlerToString(datadog::CrashHandler handler) {
+  switch (handler) {
+    case datadog::CrashHandler::None:
+      return "none";
+    case datadog::CrashHandler::Inprocess:
+      return "inprocess";
+    case datadog::CrashHandler::Crashpad:
+      return "crashpad";
+  }
+  return "";
+}
+
 }  // namespace
 
-CommandResult HandleRegisterCrashReporting(State& state, const CommandInput&) {
+CommandResult HandleRegisterCrashReporting(State& state, const CommandInput& args) {
   if (!state.core) {
     return CommandResult::Error("Core does not exist!");
   }
   if (state.crash_reporting) {
     return CommandResult::Error("Crash Reporting already registered!");
   }
+
+  // 'register-crash-reporting handlers:crashpad,inprocess' enables each listed handler
+  // before registering; without it, the config is used as-is
+  auto named = args.Named();
+  if (named.Has("handlers")) {
+    std::string_view handlers = named.Get("handlers");
+    while (!handlers.empty()) {
+      const size_t comma_pos = handlers.find(',');
+      const std::string_view name = handlers.substr(0, comma_pos);
+      handlers = comma_pos == std::string_view::npos ? std::string_view{}
+                                                     : handlers.substr(comma_pos + 1);
+      const std::optional<datadog::CrashHandler> handler = ParseCrashHandler(name);
+      if (!handler) {
+        return CommandResult::Error("Invalid crash handler name!");
+      }
+      if (!state.crash_reporting_config.EnableHandler(*handler)) {
+        return CommandResult::Error(
+            "CrashReportingConfig::EnableHandler() failed: handler not compiled in!"
+        );
+      }
+    }
+  }
+
   state.crash_reporting =
       datadog::CrashReporting::Register(state.core, state.crash_reporting_config);
   if (!state.crash_reporting) {
     return CommandResult::Error("CrashReporting::Register() failed!");
   }
   return CommandResult::OK("CrashReporting::Register()");
+}
+
+CommandResult HandleGetCrashHandlerStatus(State& state, const CommandInput&) {
+  if (!state.crash_reporting) {
+    return CommandResult::Error("Crash Reporting not registered!");
+  }
+  const datadog::CrashHandlerStatus status = state.crash_reporting->GetHandlerStatus();
+
+  // Results are printed via State::output_buffer, so format into a separate buffer
+  static Buffer s_result_buffer;
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+  return CommandResult::OK(s_result_buffer.Writef(
+      "CrashReporting::GetHandlerStatus(): handler:%s is_active:%s",
+      CrashHandlerToString(status.handler),
+      status.is_active ? "true" : "false"
+  ));
 }
 
 CommandResult HandleCrash(State& state, const CommandInput& args) {

@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 #include "datadog/core.hpp"
@@ -38,5 +39,42 @@ TEST_CASE("CrashReporting::Register null safety", "[unit][crash_reporting][cpp-a
       // Then we get a valid object, whose destruction is harmless
       REQUIRE(crash_reporting != nullptr);
     }
+  }
+}
+
+TEST_CASE(
+    "CrashReportingConfig handler selection", "[unit][crash_reporting][cpp-api]"
+) {
+  // Given a default config
+  CrashReportingConfig config;
+
+  SECTION("M refuse to enable None W EnableHandler is called with None") {
+    REQUIRE_FALSE(config.EnableHandler(CrashHandler::None));
+  }
+
+  SECTION("M enable only compiled handlers W EnableHandler is called") {
+    // Then each handler can be enabled iff it's compiled in per DD_CRASH_MODE
+    const std::string_view mode = DATADOG_TEST_CRASH_MODE;
+    REQUIRE(
+        config.EnableHandler(CrashHandler::Inprocess) ==
+        (mode == "inprocess" || mode == "crashpad")
+    );
+    REQUIRE(config.EnableHandler(CrashHandler::Crashpad) == (mode == "crashpad"));
+  }
+}
+
+TEST_CASE("CrashReporting::GetHandlerStatus", "[unit][crash_reporting][cpp-api]") {
+  SECTION("M report no active handler W called on a no-op interface") {
+    // Given a no-op CrashReporting interface, registered without a core
+    auto crash_reporting = CrashReporting::Register(nullptr);
+    REQUIRE(crash_reporting != nullptr);
+
+    // When we query the handler status, before any handler was initialized in this
+    // process
+    const CrashHandlerStatus status = crash_reporting->GetHandlerStatus();
+
+    // Then no handler is active
+    REQUIRE(status.handler == CrashHandler::None);
+    REQUIRE_FALSE(status.is_active);
   }
 }

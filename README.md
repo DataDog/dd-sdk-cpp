@@ -113,6 +113,36 @@ void your_application_code() {
 
 For more detailed usage examples, see [the C example program](./examples/c/main.c).
 
+## Crash Reporting
+
+The Crash Reporting feature reports crashes to Datadog as RUM Errors.
+
+No crash handler is enabled by default. You can enable each handler you want your application to be able to use.
+
+```cpp
+datadog::CrashReportingConfig crash_config;
+crash_config.EnableHandler(datadog::CrashHandler::Crashpad);
+crash_config.EnableHandler(datadog::CrashHandler::Inprocess);
+auto crash_reporting = datadog::CrashReporting::Register(core, crash_config);
+
+// Check which handler was selected, and whether it's active
+datadog::CrashHandlerStatus status = crash_reporting->GetHandlerStatus();
+```
+
+The SDK will always prefer Crashpad if it's enabled and usable, but will fall back to the in-process handler if it is enabled and Crashpad can't be used: it isn't compiled in, `crashpad_handler` is missing, or the app runs in the macOS App Sandbox. If Crashpad is selected but then fails to start, no handler is active; check `GetHandlerStatus()`. `EnableHandler` returns false for a handler that isn't compiled into the SDK. Which handlers are compiled in depends on the `DD_CRASH_MODE` CMake option, whose modes are additive:
+
+- `DD_CRASH_MODE=noop`: no crash handler.
+- `DD_CRASH_MODE=inprocess` (default): the in-process handler, which records the crashing thread's callstack and uploads the report on the next launch.
+- `DD_CRASH_MODE=crashpad`: the in-process handler and the Crashpad handler, which captures a minidump in a separate `crashpad_handler` process and uploads it immediately.
+
+To use the Crashpad handler, deploy the `crashpad_handler` executable (`crashpad_handler.exe` on Windows) with your application. By default, the SDK looks for it next to your application's executable. Use `CrashReportingConfig::SetHandlerExePath` if you deploy it elsewhere.
+
+If you consume the SDK through CMake with `find_package(Datadog)`, `datadog_enable(<target>)` copies the crashpad executable next to your executable at build time.
+
+*Note:* Crashpad can't be used from macOS apps running in the App Sandbox.
+
+*Note:* The SDK's public headers require only C++17, so you can use a prebuilt SDK from C++17 code. Building the SDK from source with `DD_CRASH_MODE=crashpad` requires a C++20 toolchain, since Crashpad does.
+
 ## Contributing
 
 For more information about working on the SDK itself, see [`CONTRIBUTING.md`](./CONTRIBUTING.md). Before submitting a PR, run `cmake --build build --target check-all` to match the formatting and static-analysis checks that CI runs.

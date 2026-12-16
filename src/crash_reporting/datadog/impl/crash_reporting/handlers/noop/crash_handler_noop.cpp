@@ -10,16 +10,13 @@
 namespace datadog::impl {
 
 /**
- * Crash handler implementation used when the SDK is explicitly configured at
- * compile-time to include no crash-handling support.
+ * Crash handler implementation that detects no crashes. It's installed when the
+ * application enables no crash handler (or none that's compiled into this build), or
+ * when the selected handler fails to initialize.
  *
- * This implementation allows the datadog::CrashHandling API to be used normally: a
- * crash-reporting feature will be initialized, and it will operate normally, but all
- * underlying operations related to the mechanics of detecting and handling crashes will
- * be inert.
- *
- * TODO(RUM-11669): Sanity-check comments and log messages for accuracy if design
- *  changes due to modularization of SDK features.
+ * The Crash Reporting feature still operates normally with this handler: it uploads
+ * crash reports left behind by previous processes, but crashes in the current process
+ * go unreported.
  */
 class NoopCrashHandler final : public ICrashHandler {
  public:
@@ -27,7 +24,8 @@ class NoopCrashHandler final : public ICrashHandler {
 
   /**
    * Initializes the no-op crash handler implementation, doing nothing and
-   * unconditionally returning true.
+   * unconditionally returning true. Handler selection logs why no crash handler is
+   * active, so this logs nothing.
    */
   bool Initialize(
       DiagnosticLogger logger,
@@ -37,24 +35,19 @@ class NoopCrashHandler final : public ICrashHandler {
       std::string_view upload_origin,
       std::string_view client_token
   ) override {
+    (void)logger;
     (void)fs;
     (void)crash_storage_dir_path;
     (void)helper_exe_path;
     (void)upload_origin;
     (void)client_token;
-
-    // Include some local log output to signal that CrashReporting API calls will do
-    // nothing: this is not strictly a warning, but it should be noted for clarity
-    logger.Status(
-        "Crash Reporting will have no effect: SDK is compiled with DD_CRASH_MODE=noop"
-    );
     return true;
   }
 
   void SetCrashContext(IFilesystem&, const CrashContext&) override {}
 };
 
-std::unique_ptr<ICrashHandler> CrashHandler::Create() {
+std::unique_ptr<ICrashHandler> CrashHandlerFactory::CreateNoop() {
   // Return an ICrashHandler implementation that will do nothing
   return std::make_unique<NoopCrashHandler>();
 }

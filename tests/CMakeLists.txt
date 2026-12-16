@@ -155,9 +155,13 @@ if(TARGET ddsdkcpp_crash_reporting)
         cpp/crash_reporting_cpp_api_test.cpp
         impl/crash_reporting/data/crash_context_read_test.cpp
         impl/crash_reporting/data/crash_report_read_test.cpp
+        impl/crash_reporting/crash_handler_init_test.cpp
         impl/crash_reporting/crash_processing_test.cpp
         impl/crash_reporting/crash_reporting_test.cpp
     )
+
+    # Tests check which crash handlers are compiled in, which depends on DD_CRASH_MODE
+    target_compile_definitions(tests PRIVATE DATADOG_TEST_CRASH_MODE="${DD_CRASH_MODE}")
 endif()
 if(TARGET ddsdkcpp_profiling)
     target_sources(tests PRIVATE

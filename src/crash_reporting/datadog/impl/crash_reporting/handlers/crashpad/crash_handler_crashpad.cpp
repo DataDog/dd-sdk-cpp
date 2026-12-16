@@ -22,6 +22,7 @@
 
 #include "datadog/impl/core/storage/path.hpp"
 #include "datadog/impl/crash_reporting/crash_handler.hpp"
+#include "datadog/impl/crash_reporting/crash_handler_init.hpp"
 #include "datadog/impl/crash_reporting/handlers/crashpad/view_event_fit.hpp"
 #include "datadog/impl/types/crash_annotations.hpp"
 #include "datadog/impl/types/diagnostics.hpp"
@@ -30,15 +31,6 @@
 #include "datadog/impl/types/json.hpp"
 #include "datadog/impl/types/json/attribute.hpp"
 #include "datadog/impl/types/rum.hpp"
-
-#ifdef _WIN32
-// GetModuleFileName included via windows_headers.hpp above
-#else
-#include <limits.h>  // PATH_MAX
-#ifdef __APPLE__
-#include <mach-o/dyld.h>  // _NSGetExecutablePath
-#endif
-#endif
 
 // Crashpad Annotations: these values are stored in static, fixed-size buffers, making
 // them safe to read during a crash. The Crashpad handler will automatically resolve
@@ -56,50 +48,6 @@ static crashpad::StringAnnotation<192> s_dd_rum_session("dd.rum.session");
 static crashpad::StringAnnotation<4096> s_dd_rum_attributes("dd.rum.attributes");
 static crashpad::StringAnnotation<8192> s_dd_rum_last_view("dd.rum.last_view");
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
-
-/**
- * Returns the path to the executable that is currently running this code, or an empty
- * path if unable to resolve the executable path.
- */
-static std::filesystem::path get_current_executable_path() {
-  // NOLINTBEGIN(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
-#ifdef _WIN32
-  wchar_t result[MAX_PATH];
-  const DWORD length = ::GetModuleFileNameW(nullptr, result, MAX_PATH);
-  if (length == 0 || length == MAX_PATH) {
-    return "";
-  }
-  return std::filesystem::path(result);
-#elif __APPLE__
-  char buf[PATH_MAX];
-  uint32_t bufsize = PATH_MAX;
-  if (!_NSGetExecutablePath(buf, &bufsize)) {
-    return std::filesystem::path(buf);
-  }
-  return "";
-#else
-  char result[PATH_MAX];
-  ssize_t count = readlink("/proc/self/exe", result, PATH_MAX);
-  if (count == -1) {
-    return "";
-  }
-  return std::filesystem::path(std::string(result, count));
-#endif
-  // NOLINTEND(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
-}
-
-/**
- * Returns the path to the crashpad_handler executable. By convention, the handler
- * executable is deployed to the same directory as the application binary.
- */
-static std::filesystem::path get_crashpad_handler_path() {
-  auto current_exe_path = get_current_executable_path();
-#ifdef _WIN32
-  return current_exe_path.parent_path() / "crashpad_handler.exe";
-#else
-  return current_exe_path.parent_path() / "crashpad_handler";
-#endif
-}
 
 namespace datadog::impl {
 
@@ -262,7 +210,7 @@ class CrashpadCrashHandler final : public ICrashHandler {
     // Prepare Crashpad client options
     std::filesystem::path crashpad_handler_path = helper_exe_path;
     if (crashpad_handler_path.empty()) {
-      crashpad_handler_path = get_crashpad_handler_path();
+      crashpad_handler_path = GetDefaultCrashpadHandlerPath();
     }
     std::filesystem::path crashpad_database_path = crash_storage_dir_path.Get();
     const std::string url = std::string(upload_origin) + "/api/v2/minidump";
@@ -527,7 +475,7 @@ class CrashpadCrashHandler final : public ICrashHandler {
   bool _logged_rum_last_view_truncation_warning{false};
 };
 
-std::unique_ptr<ICrashHandler> CrashHandler::Create() {
+std::unique_ptr<ICrashHandler> CrashHandlerFactory::CreateCrashpad() {
   return std::make_unique<CrashpadCrashHandler>();
 }
 

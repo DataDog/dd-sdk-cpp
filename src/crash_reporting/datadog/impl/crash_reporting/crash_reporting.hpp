@@ -62,12 +62,20 @@ class CrashReporting final : public Feature {
   );
 
   /**
+   * Returns the status of the process-global crash handler. See
+   * datadog::CrashReporting::GetHandlerStatus().
+   */
+  static CrashHandlerStatus GetHandlerStatus();
+
+  /**
    * Initializes the process-global crash handler from `config`, then creates the Crash
    * Reporting feature and registers it with `core`. This is the shared body of the C
    * and C++ APIs' registration functions.
    *
-   * Returns null if crash storage or the handler can't be initialized, if another Core
-   * already holds the handler, or if registration fails.
+   * Returns null if crash storage can't be initialized, if another Core already holds
+   * the handler, or if registration fails. If no crash handler is selected, or the
+   * selected handler fails to initialize, the feature is still created, with the no-op
+   * handler, so that it uploads crash reports left by previous processes.
    */
   static std::shared_ptr<CrashReporting> CreateAndRegister(
       Core& core, const CrashReportingConfig& config, const DiagnosticLogger& logger
