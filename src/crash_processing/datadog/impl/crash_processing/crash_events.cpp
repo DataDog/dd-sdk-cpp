@@ -187,7 +187,8 @@ static void populate_error_event_for_crash(
   // environments like Rosetta on macOS), but in practice: the frontend grabs
   // error.binary_images[0].arch and supplies it in the symbolication request as
   // `device_arch`, so whatever we set in binary_images[0].arch applies to the entire
-  // symbolication process for this crash.
+  // symbolication process for this crash. In a universal build, this is the arch of the
+  // slice that's running, which is assumed to match the crashed process's.
   const std::string_view device_arch = DATADOG_BUILD_ARCH;
 
   // Address ranges given in error.binary_images[] are flexible: on the backend, they're

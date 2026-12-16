@@ -43,10 +43,10 @@
 #define DATADOG_BUILD_PLATFORM "unsupported-platform"
 #endif
 
-// arch: e.g. 'x64', 'arm64', 'universal'
-#if defined(DATADOG_BUILD_IS_UNIVERSAL)
-#define DATADOG_BUILD_ARCH "universal"
-#elif defined(__x86_64__) || defined(_M_X64)
+// arch: the architecture of the code being compiled, e.g. 'x64', 'arm64'. In a
+// universal (multi-architecture) build, each slice is compiled separately and gets its
+// own value.
+#if defined(__x86_64__) || defined(_M_X64)
 #define DATADOG_BUILD_ARCH "x64"
 #elif defined(__aarch64__) || defined(_M_ARM64)
 #define DATADOG_BUILD_ARCH "arm64"
@@ -56,6 +56,14 @@
 #define DATADOG_BUILD_ARCH "arm"
 #else
 #define DATADOG_BUILD_ARCH "unsupported-arch"
+#endif
+
+// artifact arch: the architecture(s) of the build artifact, e.g. 'x64', 'arm64',
+// 'universal'
+#if defined(DATADOG_BUILD_IS_UNIVERSAL)
+#define DATADOG_BUILD_ARTIFACT_ARCH "universal"
+#else
+#define DATADOG_BUILD_ARTIFACT_ARCH DATADOG_BUILD_ARCH
 #endif
 
 // compiler: Windows uses MSVC version, Unix uses stdlib implementation
@@ -114,9 +122,9 @@
 // '{library}-v{version}-{platform}-{arch}-{compiler}-{stdlib}-{linkage}-{variant}'
 #define DATADOG_BUILD_ARTIFACT_NAME                                                \
   DATADOG_BUILD_LIBRARY_NAME "-v" DATADOG_BUILD_VERSION "-" DATADOG_BUILD_PLATFORM \
-                             "-" DATADOG_BUILD_ARCH "-" DATADOG_BUILD_COMPILER     \
-                             "-" DATADOG_BUILD_STDLIB "-" DATADOG_BUILD_LINKAGE    \
-                             "-" DATADOG_BUILD_VARIANT
+                             "-" DATADOG_BUILD_ARTIFACT_ARCH                       \
+                             "-" DATADOG_BUILD_COMPILER "-" DATADOG_BUILD_STDLIB   \
+                             "-" DATADOG_BUILD_LINKAGE "-" DATADOG_BUILD_VARIANT
 
 namespace datadog::impl {
 

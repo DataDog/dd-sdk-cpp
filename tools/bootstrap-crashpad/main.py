@@ -32,6 +32,8 @@ Commands:
     - add `--no-install` to skip the install steps
     - add `--no-test` to skip running Crashpad's test suite
 - `main.py test`: runs crashpad tests
+    - for a multi-architecture macOS build, pass the per-architecture build directory
+        (e.g. `--out-dir <out-dir>/arch/arm64`)
 - `main.py patch update <path>`: generate a fresh datadog.patch from a local crashpad
     clone; update the pinned revision in .gclient/.gclient_entries if the branch has been
     rebased onto a new upstream commit. Defaults to the currently checked-out branch;
@@ -58,6 +60,13 @@ the following values MUST be provided:
     - Note that this value must be set in CMakeLists.txt before ANY project()
         directive is processed
 - (MSVC only): MSVC_RUNTIME_LIBRARY
+
+On macOS, CMAKE_OSX_ARCHITECTURES (pipe-separated, e.g. `arm64|x86_64`) may also be
+provided; if it's empty or omitted, Crashpad is built for the host architecture. When
+it names a single architecture, Crashpad is built for that architecture in the output
+directory. When it names several, Crashpad is built once per architecture, in
+`<out-dir>/arch/<gn-cpu>`, and the artifacts that the SDK consumes are merged into
+universal binaries (via `lipo`) at their usual paths within the output directory.
 """
 import os
 import sys
@@ -68,7 +77,7 @@ import pathlib
 import subprocess
 import argparse
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Set
 
 __repo_root__ = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -95,6 +104,24 @@ __patch_file__ = os.path.join(
 __gclient_file__         = os.path.join(__crashpad_build_root__, '.gclient')
 __gclient_entries_file__ = os.path.join(__crashpad_build_root__, '.gclient_entries')
 __datadog_branch__       = 'datadog'
+
+# Maps each architecture that may appear in CMAKE_OSX_ARCHITECTURES to its GN target_cpu
+__apple_arch_to_gn_cpu__ = {
+    'arm64': 'arm64',
+    'x86_64': 'x64',
+}
+
+# The Crashpad artifacts consumed by cmake/crashpad.cmake, relative to the output
+# directory: for multi-architecture macOS builds, each of these is merged into a
+# universal binary. Keep in sync with the paths registered in cmake/crashpad.cmake.
+__apple_universal_artifacts__ = [
+    'crashpad_handler',
+    'obj/client/libclient.a',
+    'obj/client/libcommon.a',
+    'obj/util/libutil.a',
+    'obj/util/libmig_output.a',
+    'obj/third_party/mini_chromium/mini_chromium/base/libbase.a',
+]
 
 
 def _default_parallel_job_count() -> int:
@@ -127,6 +154,33 @@ def _gn_default_target_cpu():
     if machine.startswith("arm"):
         return "arm"
     raise RuntimeError(f"Unsupported architecture: {machine}")
+
+
+def resolve_target_cpus(vars: Dict[str, str]) -> List[str]:
+    """Return the GN target_cpu values that Crashpad should be built for.
+
+    On macOS, each entry of CMAKE_OSX_ARCHITECTURES (pipe-separated, as encoded by
+    cmake/crashpad.cmake) maps to one GN target_cpu. Elsewhere, or if no architectures
+    are given, Crashpad is built for the host architecture.
+    """
+    if sys.platform != 'darwin':
+        return [_gn_default_target_cpu()]
+
+    archs_encoded = vars.get('CMAKE_OSX_ARCHITECTURES', '')
+    archs = [x.strip() for x in archs_encoded.split('|') if x.strip()]
+    if not archs:
+        return [_gn_default_target_cpu()]
+
+    target_cpus: List[str] = []
+    for arch in archs:
+        target_cpu = __apple_arch_to_gn_cpu__.get(arch)
+        if not target_cpu:
+            raise ValueError(
+                f"Unsupported architecture in CMAKE_OSX_ARCHITECTURES: '{arch}' (supported: "
+                f"{', '.join(__apple_arch_to_gn_cpu__)})")
+        if target_cpu not in target_cpus:
+            target_cpus.append(target_cpu)
+    return target_cpus
 
 
 def _reject_unsupported_cmake_option(opt: str, var_name: str) -> None:
@@ -233,7 +287,8 @@ class GnArgs:
         else:
             raise ValueError(f"Unsupported CMAKE_BUILD_TYPE: '{cmake_build_type}'")
 
-        # target_cpu: Assume target arch is host arch (cross-compilation not supported)
+        # target_cpu: Default to the host arch; callers that build for other
+        # architectures (see resolve_target_cpus) override this per build
         args.target_cpu = _gn_default_target_cpu()
 
         # mac_deployment_target: Initialize from CMAKE_OSX_DEPLOYMENT_TARGET
@@ -691,6 +746,72 @@ def build_crashpad(out_dir: str, gn_args: GnArgs, num_parallel_jobs: int, source
     _run_depot_tool(['ninja', '-C', out_dir, '-j', str(num_parallel_jobs)], source_root)
 
 
+def _is_up_to_date(output_path: str, input_paths: List[str]) -> bool:
+    if not os.path.isfile(output_path):
+        return False
+    output_mtime = os.path.getmtime(output_path)
+    return all(os.path.getmtime(x) <= output_mtime for x in input_paths)
+
+
+def merge_universal_artifacts(out_dir: str, cpu_out_dirs: List[str]):
+    """Merge each per-architecture artifact into a universal binary under `out_dir`.
+
+    An artifact is only rewritten when one of its inputs has changed, so that
+    rebuilding an unchanged Crashpad doesn't cause the SDK to be relinked.
+    """
+    for relpath in __apple_universal_artifacts__:
+        input_paths = [os.path.join(x, relpath) for x in cpu_out_dirs]
+        for input_path in input_paths:
+            if not os.path.isfile(input_path):
+                raise RuntimeError(f'Expected Crashpad build artifact not found: {input_path}')
+                # Per-architecture build is incomplete; unable to merge
+
+        # This script runs on every SDK build: rewriting an unchanged artifact would
+        # update its mtime and cause CMake to relink the SDK
+        output_path = os.path.join(out_dir, relpath)
+        if _is_up_to_date(output_path, input_paths):
+            continue
+
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        subprocess.check_call(['lipo', '-create', *input_paths, '-output', output_path])
+    print(f'Merged universal Crashpad artifacts into {out_dir}.')
+
+
+def build_crashpad_for_cpus(out_dir: str, gn_args: GnArgs, target_cpus: List[str],
+                            num_parallel_jobs: int, source_root: str = None) -> Dict[str, str]:
+    """Build Crashpad for each of `target_cpus`, returning each cpu's build directory.
+
+    A single-architecture build uses `out_dir` directly. A multi-architecture (macOS
+    universal) build uses `<out_dir>/arch/<cpu>` for each architecture, then merges
+    the artifacts that the SDK consumes into `out_dir`.
+    """
+    if len(target_cpus) == 1:
+        build_crashpad(out_dir, replace(gn_args, target_cpu=target_cpus[0]),
+                       num_parallel_jobs, source_root)
+        return {target_cpus[0]: out_dir}
+
+    cpu_out_dirs: Dict[str, str] = {}
+    for target_cpu in target_cpus:
+        cpu_out_dir = os.path.join(out_dir, 'arch', target_cpu)
+        print(f'Building crashpad for target_cpu={target_cpu}...')
+        build_crashpad(cpu_out_dir, replace(gn_args, target_cpu=target_cpu),
+                       num_parallel_jobs, source_root)
+        cpu_out_dirs[target_cpu] = cpu_out_dir
+    merge_universal_artifacts(out_dir, list(cpu_out_dirs.values()))
+    return cpu_out_dirs
+
+
+def run_crashpad_tests_for_host(cpu_out_dirs: Dict[str, str], source_root: str = None):
+    """Run Crashpad tests from the build whose architecture matches the host."""
+    host_cpu = _gn_default_target_cpu()
+    host_out_dir = cpu_out_dirs.get(host_cpu)
+    if host_out_dir is None:
+        print(f'Skipping crashpad tests: no build for the host architecture ({host_cpu}).')
+        return
+        # Test binaries for other architectures can't run natively on this host
+    run_crashpad_tests(host_out_dir, source_root=source_root)
+
+
 def run_crashpad_tests(out_dir: str, source_root: str = None):
     if source_root is None:
         source_root = __crashpad_repo_root__
@@ -770,12 +891,13 @@ def build_main(args: argparse.Namespace):
     # datadog.patch applied, recovering from any previously-applied version of the patch
     ensure_patched_source()
 
-    # Use gn and ninja to produce a build of crashpad
-    build_crashpad(args.out_dir, gn_args, args.parallel)
+    # Use gn and ninja to produce a build of crashpad for each target architecture
+    target_cpus = resolve_target_cpus(cmake_vars)
+    cpu_out_dirs = build_crashpad_for_cpus(args.out_dir, gn_args, target_cpus, args.parallel)
 
     # Run crashpad tests to validate the build, unless instructed not to
     if not args.no_test:
-        run_crashpad_tests(args.out_dir)
+        run_crashpad_tests_for_host(cpu_out_dirs)
 
 
 def test_main(args: argparse.Namespace):
@@ -1035,10 +1157,12 @@ def dev_build_main(args: argparse.Namespace):
 
     # Build from the local clone; the datadog branch already carries the changes,
     # so there is no need to apply the patch here
-    build_crashpad(args.out_dir, gn_args, args.parallel, source_root=local_clone)
+    target_cpus = resolve_target_cpus(cmake_vars)
+    cpu_out_dirs = build_crashpad_for_cpus(args.out_dir, gn_args, target_cpus, args.parallel,
+                                           source_root=local_clone)
 
     if not args.no_test:
-        run_crashpad_tests(args.out_dir, source_root=local_clone)
+        run_crashpad_tests_for_host(cpu_out_dirs, source_root=local_clone)
 
 
 if __name__ == '__main__':
