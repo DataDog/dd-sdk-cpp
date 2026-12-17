@@ -458,6 +458,97 @@ TEST_CASE("Rum messaging", "[unit][rum]") {
     REQUIRE(latest->session_state.has_tracked_any_view == false);
   }
 
+  // === RumVitalGeneratedMessage / RumLongTaskGeneratedMessage ===
+
+  SECTION("M emit RumLongTaskGeneratedMessage W AddLongTask() is called") {
+    // Given a Rum feature with a started view
+    auto rum = std::make_shared<impl::Rum>(RUM_CONFIG, clock);
+    FeatureTest test(MOCK_CONTEXT);
+    test.Start(rum);
+    rum->StartView("foo");
+    REQUIRE(CountMessages<RumLongTaskGeneratedMessage>(test.feature_messages) == 0);
+
+    // When we record a 50ms long task
+    rum->AddLongTask(std::chrono::milliseconds(50));
+
+    // Then Rum produces a single message describing it, in the context of our view
+    REQUIRE(CountMessages<RumLongTaskGeneratedMessage>(test.feature_messages) == 1);
+    const auto* msg =
+        FindLastMessage<RumLongTaskGeneratedMessage>(test.feature_messages);
+    REQUIRE(msg != nullptr);
+    REQUIRE(msg->duration == std::chrono::milliseconds(50));
+    REQUIRE(msg->long_task_id != UUID::Zero);
+    REQUIRE(msg->context.application_id == APPLICATION_ID);
+    const auto* view_msg =
+        FindLastMessage<RumActiveViewUpdatedMessage>(test.feature_messages);
+    REQUIRE(view_msg != nullptr);
+    REQUIRE(msg->context.view_id == view_msg->view_event.view.id);
+    REQUIRE(msg->context.session_id == view_msg->view_event.session.id);
+  }
+
+  SECTION(
+      "M emit RumLongTaskGeneratedMessage before RumActiveViewUpdatedMessage W "
+      "AddLongTask() updates the view"
+  ) {
+    // Given a Rum feature with a started view
+    auto rum = std::make_shared<impl::Rum>(RUM_CONFIG, clock);
+    FeatureTest test(MOCK_CONTEXT);
+    test.Start(rum);
+    rum->StartView("foo");
+    const size_t num_before = test.feature_messages.size();
+
+    // When we record a long task, which also updates the view's event
+    rum->AddLongTask(std::chrono::milliseconds(50));
+
+    // Then the messages that the command produced are published in the order that the
+    // events were generated: the long task, then the view update
+    REQUIRE(test.feature_messages.size() > num_before + 1);
+    REQUIRE(
+        std::holds_alternative<RumLongTaskGeneratedMessage>(
+            test.feature_messages[num_before]
+        )
+    );
+    REQUIRE(
+        std::holds_alternative<RumActiveViewUpdatedMessage>(
+            test.feature_messages[num_before + 1]
+        )
+    );
+  }
+
+  SECTION("M emit RumVitalGeneratedMessage W an operation starts and stops") {
+    // Given a Rum feature with a started view
+    auto rum = std::make_shared<impl::Rum>(RUM_CONFIG, clock);
+    FeatureTest test(MOCK_CONTEXT);
+    test.Start(rum);
+    rum->StartView("foo");
+
+    // When we start and then stop an operation
+    rum->StartOperation("checkout", "op-1");
+    clock.FreezeAtMilliseconds(1700000000400);
+    rum->StopOperation("checkout", "op-1", std::nullopt);
+
+    // Then Rum produces one message for each step, in order
+    REQUIRE(CountMessages<RumVitalGeneratedMessage>(test.feature_messages) == 2);
+    std::vector<const RumVitalGeneratedMessage*> vitals;
+    for (const auto& m : test.feature_messages) {
+      if (const auto* v = std::get_if<RumVitalGeneratedMessage>(&m)) {
+        vitals.push_back(v);
+      }
+    }
+    REQUIRE(vitals[0]->step_type == RumVitalStepType::Start);
+    REQUIRE(vitals[1]->step_type == RumVitalStepType::End);
+
+    // And each identifies its operation, and the timestamp of the step
+    REQUIRE(vitals[0]->name == "checkout");
+    REQUIRE(vitals[0]->operation_key == "op-1");
+    REQUIRE(vitals[1]->operation_key == "op-1");
+    REQUIRE(
+        vitals[1]->timestamp - vitals[0]->timestamp == std::chrono::milliseconds(400)
+    );
+    REQUIRE(vitals[0]->vital_id != vitals[1]->vital_id);
+    REQUIRE(vitals[0]->context.view_id != UUID::Zero);
+  }
+
   // === RumGlobalAttributesChangedMessage ===
 
   SECTION("M emit RumGlobalAttributesChangedMessage W AddAttribute() is called") {
@@ -689,12 +780,14 @@ TEST_CASE("Rum messaging", "[unit][rum]") {
     auto handler = *rum->MakeMessageHandler();
 
     // When we deliver a context, then the same context with the action, tracking
-    // consent, and user info changed
+    // consent, and the user and account names and emails changed
     auto ctx = MakeReceiverContext(UUID::Random(), UUID::Random());
     handler(ContextChangedMessage{ctx});
     ctx.rum->action_id = UUID::Random();
     ctx.tracking_consent = TrackingConsent::Granted;
-    ctx.user_info.id = "user-1";
+    ctx.user_info.name = "User One";
+    ctx.user_info.email = "user@example.com";
+    ctx.account_info.name = "Account One";
     handler(ContextChangedMessage{ctx});
 
     // Then the receiver was called only for the first
@@ -725,6 +818,70 @@ TEST_CASE("Rum messaging", "[unit][rum]") {
 
     // Then the receiver is called for each change
     REQUIRE(calls == 4);
+  }
+
+  SECTION("M deliver user and account IDs W ContextChangedMessage is received") {
+    // Given a started Rum feature with a context receiver that records its messages
+    std::vector<RumContextMessage> deliveries;
+    auto rum_config = RUM_CONFIG;
+    rum_config.SetContextReceiver([&](const RumContextMessage& msg) {
+      deliveries.push_back(msg);
+    });
+    auto rum = std::make_shared<impl::Rum>(rum_config, clock);
+    FeatureTest test(MOCK_CONTEXT);
+    test.Start(rum);
+    auto handler = *rum->MakeMessageHandler();
+
+    // When a context with no user or account is delivered, then one with both IDs
+    auto ctx = MakeReceiverContext(UUID::Random(), UUID::Random());
+    handler(ContextChangedMessage{ctx});
+    ctx.user_info.id = "user-1";
+    ctx.account_info.id = "account-1";
+    handler(ContextChangedMessage{ctx});
+
+    // Then the IDs are empty in the first delivery, and match the context in the second
+    REQUIRE(deliveries.size() == 2);
+    REQUIRE(deliveries[0].user_id.empty());
+    REQUIRE(deliveries[0].account_id.empty());
+    REQUIRE(deliveries[1].user_id == "user-1");
+    REQUIRE(deliveries[1].account_id == "account-1");
+  }
+
+  SECTION("M deliver again W user ID or account ID is set, changed, or cleared") {
+    // Given a started Rum feature with a context receiver that records its messages
+    std::vector<RumContextMessage> deliveries;
+    auto rum_config = RUM_CONFIG;
+    rum_config.SetContextReceiver([&](const RumContextMessage& msg) {
+      deliveries.push_back(msg);
+    });
+    auto rum = std::make_shared<impl::Rum>(rum_config, clock);
+    FeatureTest test(MOCK_CONTEXT);
+    test.Start(rum);
+    auto handler = *rum->MakeMessageHandler();
+    auto ctx = MakeReceiverContext(UUID::Random(), UUID::Random());
+    handler(ContextChangedMessage{ctx});
+    REQUIRE(deliveries.size() == 1);
+
+    // When the user ID is set, changed, then cleared, and the account ID is set, then
+    // cleared
+    ctx.user_info.id = "user-1";
+    handler(ContextChangedMessage{ctx});
+    ctx.user_info.id = "user-2";
+    handler(ContextChangedMessage{ctx});
+    ctx.user_info.id.clear();
+    handler(ContextChangedMessage{ctx});
+    ctx.account_info.id = "account-1";
+    handler(ContextChangedMessage{ctx});
+    ctx.account_info.id.clear();
+    handler(ContextChangedMessage{ctx});
+
+    // Then the receiver is called for each change, with the matching IDs
+    REQUIRE(deliveries.size() == 6);
+    REQUIRE(deliveries[1].user_id == "user-1");
+    REQUIRE(deliveries[2].user_id == "user-2");
+    REQUIRE(deliveries[3].user_id.empty());
+    REQUIRE(deliveries[4].account_id == "account-1");
+    REQUIRE(deliveries[5].account_id.empty());
   }
 
   SECTION("M deliver current state again W message handler is recreated") {

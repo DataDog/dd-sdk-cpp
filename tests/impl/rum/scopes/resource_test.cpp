@@ -16,7 +16,7 @@
 
 #include "datadog/impl/core/feature_scope.hpp"
 #include "datadog/impl/core/platform/system_info.hpp"
-#include "datadog/impl/rum/context.hpp"
+#include "datadog/impl/rum/rum_context.hpp"
 #include "datadog/impl/rum/scopes/application.hpp"
 #include "datadog/impl/rum/scopes/session.hpp"
 #include "datadog/impl/rum/scopes/view.hpp"
@@ -39,6 +39,7 @@ class ResourceFixture {
   RumConfig config;
   RumScopeDependencies deps;
   RumApplicationScope root;
+  UUID session_id;
   RumSessionScope session;
   RumViewScope parent;
   RumResourceScope scope;
@@ -52,12 +53,13 @@ class ResourceFixture {
       : config(APPLICATION_ID),
         deps(config, clock),
         root(deps),
+        session_id(*UUID::Parse(SESSION_ID)),
         session(
             deps,
             root,
             true,
-            true,
-            *UUID::Parse(SESSION_ID),
+            DeterministicSampler{session_id, 100.0f},
+            session_id,
             RumSessionPrecondition::UserAppLaunch,
             Timestamp{std::chrono::duration_cast<Duration>(
                 std::chrono::milliseconds{1700000000000}

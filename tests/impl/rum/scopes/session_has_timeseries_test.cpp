@@ -16,7 +16,7 @@
 
 #include "datadog/impl/core/feature_scope.hpp"
 #include "datadog/impl/core/platform/system_info.hpp"
-#include "datadog/impl/rum/context.hpp"
+#include "datadog/impl/rum/rum_context.hpp"
 #include "datadog/impl/rum/scopes/application.hpp"
 #include "datadog/impl/rum/scopes/session.hpp"
 #include "datadog/impl/rum/timeseries/session_registry.hpp"
@@ -54,7 +54,7 @@ class HasTimeseriesFixture {
             deps,
             parent,
             true,
-            true,
+            DeterministicSampler{*UUID::Parse(SESSION_ID), 100.0f},
             *UUID::Parse(SESSION_ID),
             RumSessionPrecondition::UserAppLaunch,
             Timestamp{std::chrono::duration_cast<Duration>(

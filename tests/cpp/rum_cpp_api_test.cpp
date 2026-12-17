@@ -18,46 +18,6 @@
 
 using namespace datadog;
 
-TEST_CASE("RumConfig::SetContextReceiver", "[unit][rum][cpp-api]") {
-  // Given a core, and a RUM config whose receiver records the values it is given
-  auto test = CoreTestHarness::Init();
-  auto core = CoreTestHarness::WrapForCpp(test);
-  std::vector<RumContextMessage> received;
-  RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
-  config.SetContextReceiver([&](const RumContextMessage& msg) {
-    received.push_back(msg);
-  });
-
-  SECTION("M notify receiver of session, anonymous ID, and view W SDK runs") {
-    // When we register RUM, run the SDK, and start a view
-    auto rum = Rum::Register(core, config);
-    core->Start();
-    rum->StartView("main");
-    core->Stop();
-
-    // Then the receiver saw an active session, an anonymous ID, and an active view
-    // (Stop() joins the thread that invokes the receiver, so all calls have completed)
-    REQUIRE(!received.empty());
-    REQUIRE(received.back().session_id != UUID::Zero);
-    REQUIRE(received.back().anonymous_id != UUID::Zero);
-    REQUIRE(received.back().view_id != UUID::Zero);
-  }
-
-  SECTION("M report zero anonymous ID W anonymous user tracking is disabled") {
-    // When we register RUM with anonymous user tracking disabled, and run the SDK
-    config.SetTrackAnonymousUser(false);
-    auto rum = Rum::Register(core, config);
-    core->Start();
-    core->Stop();
-
-    // Then the receiver never saw an anonymous ID
-    REQUIRE(!received.empty());
-    for (const auto& msg : received) {
-      REQUIRE(msg.anonymous_id == UUID::Zero);
-    }
-  }
-}
-
 TEST_CASE("Rum null safety", "[unit][rum][cpp-api]") {
   SECTION("M safely do nothing W this wraps nullptr") {
     // Given both a valid Core interface that has no valid implementation pointer, as
@@ -89,6 +49,11 @@ TEST_CASE("Rum null safety", "[unit][rum][cpp-api]") {
       rum->AddViewAttribute("something", Attribute::Int(100));
       rum->RemoveViewAttribute("something");
       rum->StopView("foo", attributes);
+
+      rum->AddFeatureFlagEvaluation("flag-a", Attribute::String("on"));
+      rum->AddFeatureFlagEvaluations(
+          RumFeatureFlagEvaluations().Set("flag-b", Attribute::String("x"))
+      );
 
       rum->AddAction(RumActionType::Click, "Button");
       rum->StartAction(RumActionType::Click, "Button");
@@ -145,6 +110,122 @@ TEST_CASE("Rum::Register", "[unit][rum][cpp-api]") {
   }
 }
 
+TEST_CASE("RumConfig::SetContextReceiver", "[unit][rum][cpp-api]") {
+  // Given a core, and a receiver that records the values it is given
+  auto test = CoreTestHarness::Init();
+  auto core = CoreTestHarness::WrapForCpp(test);
+  std::vector<RumContextMessage> received;
+  auto receiver = [&](const RumContextMessage& msg) { received.push_back(msg); };
+
+  SECTION("M notify receiver of session, anonymous ID, and view W SDK runs") {
+    // When we register RUM with the receiver, then run the SDK and start a view
+    RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
+    config.SetContextReceiver(receiver);
+    auto rum = Rum::Register(core, config);
+    core->Start();
+    rum->StartView("main");
+    core->Stop();
+
+    // Then the receiver saw an active session, an anonymous ID, and an active view
+    // (Stop() joins the thread that invokes the receiver, so all calls have completed)
+    REQUIRE(!received.empty());
+    REQUIRE(received.back().session_id != UUID::Zero);
+    REQUIRE(received.back().anonymous_id != UUID::Zero);
+    REQUIRE(received.back().view_id != UUID::Zero);
+  }
+
+  SECTION("M notify receiver of user and account IDs W set before SDK runs") {
+    // When we set user and account IDs, register RUM with the receiver, and run the SDK
+    core->SetUserInfo("user-1");
+    core->SetAccountInfo("account-1");
+    RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
+    config.SetContextReceiver(receiver);
+    auto rum = Rum::Register(core, config);
+    core->Start();
+    core->Stop();
+
+    // Then the receiver saw both IDs
+    REQUIRE(!received.empty());
+    REQUIRE(received.back().user_id == "user-1");
+    REQUIRE(received.back().account_id == "account-1");
+  }
+
+  SECTION(
+      "M notify receiver of each change W user and account IDs change while running"
+  ) {
+    // Given RUM registered with the receiver and the SDK running
+    RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
+    config.SetContextReceiver(receiver);
+    auto rum = Rum::Register(core, config);
+    core->Start();
+
+    // When we set, then clear, the user and account IDs
+    core->SetUserInfo("user-1");
+    core->SetAccountInfo("account-1");
+    core->ClearUserInfo();
+    core->ClearAccountInfo();
+    core->Stop();
+
+    // Then the receiver saw each change, in order, ending with both IDs cleared
+    // (Stop() joins the thread that invokes the receiver, so all calls have completed)
+    REQUIRE(received.size() >= 4);
+    const auto n = received.size();
+    REQUIRE(received[n - 4].user_id == "user-1");
+    REQUIRE(received[n - 4].account_id.empty());
+    REQUIRE(received[n - 3].user_id == "user-1");
+    REQUIRE(received[n - 3].account_id == "account-1");
+    REQUIRE(received[n - 2].user_id.empty());
+    REQUIRE(received[n - 2].account_id == "account-1");
+    REQUIRE(received[n - 1].user_id.empty());
+    REQUIRE(received[n - 1].account_id.empty());
+  }
+
+  SECTION("M report empty user and account IDs W none are set") {
+    // When we register RUM with the receiver and run the SDK without setting a user or
+    // account
+    RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
+    config.SetContextReceiver(receiver);
+    auto rum = Rum::Register(core, config);
+    core->Start();
+    core->Stop();
+
+    // Then the receiver saw empty IDs
+    REQUIRE(!received.empty());
+    REQUIRE(received.back().user_id.empty());
+    REQUIRE(received.back().account_id.empty());
+  }
+
+  SECTION("M report zero anonymous ID W anonymous user tracking is disabled") {
+    // When we register RUM with the receiver and with anonymous user tracking disabled,
+    // and run the SDK
+    RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
+    config.SetContextReceiver(receiver);
+    config.SetTrackAnonymousUser(false);
+    auto rum = Rum::Register(core, config);
+    core->Start();
+    core->Stop();
+
+    // Then the receiver never saw an anonymous ID
+    REQUIRE(!received.empty());
+    for (const auto& msg : received) {
+      REQUIRE(msg.anonymous_id == UUID::Zero);
+    }
+  }
+
+  SECTION("M not notify receiver W receiver is cleared") {
+    // When we register RUM with a receiver that's set and then cleared, and run the SDK
+    RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
+    config.SetContextReceiver(receiver);
+    config.SetContextReceiver(nullptr);
+    auto rum = Rum::Register(core, config);
+    core->Start();
+    core->Stop();
+
+    // Then the receiver is never called
+    REQUIRE(received.empty());
+  }
+}
+
 TEST_CASE("Rum usage when SDK not running", "[unit][rum][cpp-api]") {
   // Given an ordinary RUM config
   RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
@@ -163,6 +244,10 @@ TEST_CASE("Rum usage when SDK not running", "[unit][rum][cpp-api]") {
     rum->RemoveAttribute("attr1");
     rum->StartView("bar", "Bar");
     rum->AddViewAttribute("attr2", Attribute::Int(100));
+    rum->AddFeatureFlagEvaluation("flag-a", Attribute::String("on"));
+    rum->AddFeatureFlagEvaluations(
+        RumFeatureFlagEvaluations().Set("flag-b", Attribute::String("x"))
+    );
     rum->AddAction(RumActionType::Custom, "action1");
     rum->StartResource("res1", RumResourceMethod::Post, "http://api/foo");
     rum->StopResource("res1", 204, 0, RumResourceType::Fetch);
@@ -352,9 +437,8 @@ TEST_CASE("Rum argument validation", "[unit][rum][cpp-api]") {
          Rum::Register(core, config);
        },
        {},
-       {"RUM initialization failed: application_id value supplied via RumConfig "
-        "must "
-        "be a valid, nonzero UUID"}},
+       {"RUM initialization failed: application_id value supplied in the RUM "
+        "config must be a valid, nonzero UUID"}},
 
       {"M print init error W configured application_id is invalid UUID",
        [](RumConfig& config, std::shared_ptr<Core>& core) {
@@ -362,9 +446,8 @@ TEST_CASE("Rum argument validation", "[unit][rum][cpp-api]") {
          Rum::Register(core, config);
        },
        {},
-       {"RUM initialization failed: application_id value supplied via RumConfig "
-        "must "
-        "be a valid, nonzero UUID"}},
+       {"RUM initialization failed: application_id value supplied in the RUM "
+        "config must be a valid, nonzero UUID"}},
 
       {"M print init error W configured application_id is nil UUID",
        [](RumConfig& config, std::shared_ptr<Core>& core) {
@@ -372,9 +455,8 @@ TEST_CASE("Rum argument validation", "[unit][rum][cpp-api]") {
          Rum::Register(core, config);
        },
        {},
-       {"RUM initialization failed: application_id value supplied via RumConfig "
-        "must "
-        "be a valid, nonzero UUID"}},
+       {"RUM initialization failed: application_id value supplied in the RUM "
+        "config must be a valid, nonzero UUID"}},
 
       // === StartView() ===
 
@@ -404,6 +486,19 @@ TEST_CASE("Rum argument validation", "[unit][rum][cpp-api]") {
          with_rum(config, core, [](std::shared_ptr<Rum> rum) { rum->StopView(""); });
        },
        {"Rum::StopView call ignored: application must supply a non-empty view key"},
+       {}},
+
+      // === AddFeatureFlagEvaluation() ===
+
+      {"M print warning W AddFeatureFlagEvaluation is called with empty name",
+       [&](RumConfig& config, std::shared_ptr<Core>& core) {
+         with_rum(config, core, [](std::shared_ptr<Rum> rum) {
+           rum->StartView("my-view");
+           rum->AddFeatureFlagEvaluation("", Attribute::String("on"));
+         });
+       },
+       {"Rum::AddFeatureFlagEvaluation call ignored: application must supply a "
+        "non-empty flag name"},
        {}},
 
       // === AddAction() / StartAction() ===
@@ -1636,6 +1731,106 @@ TEST_CASE("Rum events", "[unit][rum][cpp-api]") {
        }},
 
       // === Actions (continuous: StartAction(), StopAction()) ===
+
+      // === Feature flags ===
+
+      {"M send view update with feature_flags W AddFeatureFlagEvaluation is called",
+       [](RumConfig&) {},
+       [](std::shared_ptr<Rum>& rum, MockClock&) {
+         // When we start a view and then record a feature flag evaluation
+         rum->StartView("my-view", "My View");
+         rum->AddFeatureFlagEvaluation("flag-a", Attribute::String("on"));
+       },
+       [](const nlohmann::json& events) {
+         // Then the initial view event has no feature flags, and the view update that
+         // follows carries the evaluated flag
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 2);
+         REQUIRE(!views[0].contains("feature_flags"));
+         REQUIRE(views[1]["feature_flags"] == nlohmann::json{{"flag-a", "on"}});
+       }},
+
+      {"M send a single view update W AddFeatureFlagEvaluations is called",
+       [](RumConfig&) {},
+       [](std::shared_ptr<Rum>& rum, MockClock&) {
+         // When we start a view and record a batch of evaluations, in which one flag is
+         // set twice
+         rum->StartView("my-view", "My View");
+         RumFeatureFlagEvaluations evaluations;
+         evaluations.Set("flag-a", Attribute::String("on"))
+             .Set("flag-b", Attribute::String("variant-2"))
+             .Set("flag-a", Attribute::String("off"));
+         rum->AddFeatureFlagEvaluations(evaluations);
+
+         // And then modify the set after the call
+         evaluations.Set("flag-b", Attribute::String("variant-3"));
+       },
+       [](const nlohmann::json& events) {
+         // Then a single view update carries the latest value set for each flag as of
+         // the call
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 2);
+         REQUIRE(
+             views[1]["feature_flags"] ==
+             nlohmann::json{{"flag-a", "off"}, {"flag-b", "variant-2"}}
+         );
+       }},
+
+      {"M retain value types W feature flags are evaluated to non-string values",
+       [](RumConfig&) {},
+       [](std::shared_ptr<Rum>& rum, MockClock&) {
+         // When we record flags evaluating to a boolean, an integer, and an object,
+         // both singly and in a batch
+         rum->StartView("my-view", "My View");
+         rum->AddFeatureFlagEvaluation("flag-bool", Attribute::Bool(true));
+         Attribute obj = Attribute::Object(1);
+         obj.SetObjectProperty("color", Attribute::String("blue"));
+         rum->AddFeatureFlagEvaluations(
+             RumFeatureFlagEvaluations()
+                 .Set("flag-int", Attribute::Int(1))
+                 .Set("flag-obj", obj)
+         );
+       },
+       [](const nlohmann::json& events) {
+         // Then the latest view update carries each value with its original type
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 3);
+         REQUIRE(
+             views[2]["feature_flags"] ==
+             nlohmann::json{
+                 {"flag-bool", true}, {"flag-int", 1}, {"flag-obj", {{"color", "blue"}}}
+             }
+         );
+       }},
+
+      {"M ignore entry W RumFeatureFlagEvaluations::Set is called with empty name",
+       [](RumConfig&) {},
+       [](std::shared_ptr<Rum>& rum, MockClock&) {
+         // When we build a set with one valid entry and one entry with an empty name
+         rum->StartView("my-view", "My View");
+         rum->AddFeatureFlagEvaluations(
+             RumFeatureFlagEvaluations()
+                 .Set("flag-a", Attribute::String("on"))
+                 .Set("", Attribute::String("on"))
+         );
+       },
+       [](const nlohmann::json& events) {
+         // Then the view update carries only the valid entry
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 2);
+         REQUIRE(views[1]["feature_flags"] == nlohmann::json{{"flag-a", "on"}});
+       }},
+
+      {"M send no view update W AddFeatureFlagEvaluations is called with an empty set",
+       [](RumConfig&) {},
+       [](std::shared_ptr<Rum>& rum, MockClock&) {
+         rum->StartView("my-view", "My View");
+         rum->AddFeatureFlagEvaluations(RumFeatureFlagEvaluations());
+       },
+       [](const nlohmann::json& events) {
+         // Then only the initial view event is sent
+         REQUIRE(filter_events("view", events).size() == 1);
+       }},
 
       {"M not send action event W action remains active",
        [](RumConfig&) {
@@ -3893,10 +4088,16 @@ TEST_CASE("Rum events", "[unit][rum][cpp-api]") {
       // And stop the core to flush all events and HTTP requests
       core->Stop();
 
-      // Then RUM sends 0 or more JSON events
+      // Then RUM sends 0 or more JSON events, as newline-delimited JSON
+      for (const MockHttpRequest& req : test.client.requests) {
+        REQUIRE(
+            req.headers.find("Content-Type: text/plain;charset=UTF-8") !=
+            std::string::npos
+        );
+      }
       nlohmann::json events;
       if (!test.client.requests.empty()) {
-        events = MergeJsonArrays(test.client.requests);
+        events = MergeNdjson(test.client.requests);
       }
 
       // And the assertions in our test case's assert callback hold true

@@ -18,6 +18,7 @@
 #include "mock/clock.hpp"
 #include "support/catch.hpp"
 #include "support/context.hpp"
+#include "support/event_writer.hpp"
 
 using namespace datadog;
 using namespace datadog::impl;
@@ -45,17 +46,18 @@ TEST_CASE("RumResourceMap", "[unit][rum]") {
   // And a set of prerequisite values required to initialize new RumResourceScopes
   RumConfig config("a991ca10-4004-4004-4004-beefbeefbeef");
   MockClock clock;
-  EventWriter writer = [](Block, Block, bool) { return true; };
+  EventWriter writer = MakeTestEventWriter();
 
   clock.FreezeAtMilliseconds(1700000000000);
   RumScopeDependencies deps(config, clock);
   RumApplicationScope application(deps);
+  UUID session_id = *UUID::Parse("5e551017-4114-4114-4114-beeeefbeeeef");
   RumSessionScope session(
       deps,
       application,
       true,
-      true,
-      *UUID::Parse("5e551017-4114-4114-4114-beeeefbeeeef"),
+      DeterministicSampler{session_id, 100.0f},
+      session_id,
       RumSessionPrecondition::UserAppLaunch,
       clock.Now(),
       std::nullopt

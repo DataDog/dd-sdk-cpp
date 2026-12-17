@@ -203,6 +203,48 @@ CommandResult HandleAddViewAttribute(State& state, const CommandInput& args) {
   return CommandResult::OK("Rum::AddViewAttribute()");
 }
 
+CommandResult HandleAddFeatureFlagEvaluation(State& state, const CommandInput& args) {
+  if (!state.rum) {
+    return CommandResult::Error("RUM is not registered!");
+  }
+  if (!state.started) {
+    return CommandResult::Error("SDK is not running!");
+  }
+  auto named = args.Named();
+  auto attrs = CollectAttributes(named);
+  if (attrs) {
+    for (size_t i = 0; i < attrs->GetObjectPropertyCount(); i++) {
+      state.rum->AddFeatureFlagEvaluation(
+          attrs->GetObjectPropertyNameAt(static_cast<int>(i)),
+          attrs->GetObjectPropertyValueAt(static_cast<int>(i))
+      );
+    }
+  }
+  return CommandResult::OK("Rum::AddFeatureFlagEvaluation()");
+}
+
+CommandResult HandleAddFeatureFlagEvaluations(State& state, const CommandInput& args) {
+  if (!state.rum) {
+    return CommandResult::Error("RUM is not registered!");
+  }
+  if (!state.started) {
+    return CommandResult::Error("SDK is not running!");
+  }
+  auto named = args.Named();
+  auto attrs = CollectAttributes(named);
+  if (attrs) {
+    datadog::RumFeatureFlagEvaluations evaluations;
+    for (size_t i = 0; i < attrs->GetObjectPropertyCount(); i++) {
+      evaluations.Set(
+          attrs->GetObjectPropertyNameAt(static_cast<int>(i)),
+          attrs->GetObjectPropertyValueAt(static_cast<int>(i))
+      );
+    }
+    state.rum->AddFeatureFlagEvaluations(evaluations);
+  }
+  return CommandResult::OK("Rum::AddFeatureFlagEvaluations()");
+}
+
 CommandResult HandleStopSession(State& state, const CommandInput&) {
   // RUM must be registered and SDK must be running
   if (!state.rum) {

@@ -21,14 +21,35 @@
 
 using namespace datadog;
 
+// Records a string-valued feature flag evaluation on the current view
+static void add_string_flag(dd_rum_t* rum, const char* name, const char* value) {
+  dd_attribute_t attr = dd_attribute_string(value);
+  dd_rum_add_feature_flag_evaluation(rum, name, &attr);
+  dd_attribute_free(&attr);
+}
+
+// Sets a string-valued entry in a set of feature flag evaluations
+static void set_string_flag(
+    dd_rum_feature_flag_evaluations_t* evaluations, const char* name, const char* value
+) {
+  dd_attribute_t attr = dd_attribute_string(value);
+  dd_rum_feature_flag_evaluations_set(evaluations, name, &attr);
+  dd_attribute_free(&attr);
+}
+
 TEST_CASE("dd_rum null safety", "[unit][rum][c-api]") {
   SECTION("M safely do nothing W target object is null") {
     dd_attribute_t int_100 = dd_attribute_int(100);
     dd_attribute_t obj = dd_attribute_object(1);
     dd_attribute_object_property_set(&obj, "bar", &int_100);
 
-    dd_rum_config_init(nullptr, "a991ca10-4004-4004-4004-beefbeefbeef");
+    REQUIRE(dd_rum_config_create(nullptr) == nullptr);
+    dd_rum_config_destroy(nullptr);
     dd_rum_config_set_application_id(nullptr, "a991ca10-4004-4004-4004-beefbeefbeef");
+    dd_rum_config_set_session_sample_rate(nullptr, 50.0f);
+    dd_rum_config_set_track_anonymous_user(nullptr, false);
+    dd_rum_config_set_context_receiver(nullptr, nullptr);
+    dd_rum_config_set_context_receiver_userdata(nullptr, nullptr);
 
     REQUIRE(dd_rum_init(nullptr, nullptr) == nullptr);
     dd_rum_destroy(nullptr);
@@ -44,6 +65,18 @@ TEST_CASE("dd_rum null safety", "[unit][rum][c-api]") {
     dd_rum_remove_view_attribute(nullptr, "something");
     dd_rum_stop_view(nullptr, "foo", nullptr);
     dd_rum_stop_view(nullptr, "foo", &obj);
+
+    dd_rum_feature_flag_evaluations_t* evaluations =
+        dd_rum_feature_flag_evaluations_create();
+    REQUIRE(evaluations != nullptr);
+    set_string_flag(evaluations, "flag-a", "on");
+    set_string_flag(evaluations, nullptr, "on");
+    dd_rum_feature_flag_evaluations_set(evaluations, "flag-a", nullptr);
+    set_string_flag(nullptr, "flag-a", "on");
+    add_string_flag(nullptr, "flag-a", "on");
+    dd_rum_add_feature_flag_evaluations(nullptr, evaluations);
+    dd_rum_feature_flag_evaluations_destroy(evaluations);
+    dd_rum_feature_flag_evaluations_destroy(nullptr);
 
     dd_rum_add_action(nullptr, DD_RUM_ACTION_TYPE_CLICK, "Button", &obj);
     dd_rum_start_action(nullptr, DD_RUM_ACTION_TYPE_CLICK, "Button", &obj);
@@ -74,17 +107,18 @@ TEST_CASE("dd_rum null safety", "[unit][rum][c-api]") {
 }
 
 TEST_CASE("dd_rum_init", "[unit][rum][c-api]") {
-  SECTION("M accept config W dd_rum_config_init was called") {
+  SECTION("M accept config W all required values are present") {
     // Given a valid core
     auto test = CoreTestHarness::Init();
     dd_core_t* core = CoreTestHarness::WrapForC(test);
 
-    // And a config struct that's been initialized with the bare-minimum set of values
-    dd_rum_config config;
-    dd_rum_config_init(&config, "a991ca10-4004-4004-4004-beefbeefbeef");
+    // And a valid RUM config
+    dd_rum_config_t* config =
+        dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
 
-    // When we attempt to register RUM with that config
-    dd_rum_t* rum = dd_rum_init(core, &config);
+    // When we register the RUM feature
+    dd_rum_t* rum = dd_rum_init(core, config);
+    dd_rum_config_destroy(config);
 
     // Then we get a valid dd_rum_t
     REQUIRE(rum != nullptr);
@@ -94,41 +128,19 @@ TEST_CASE("dd_rum_init", "[unit][rum][c-api]") {
     dd_core_destroy(core);
   }
 
-  SECTION("M accept config W version is 1") {
+  SECTION("M reject config W required value not set") {
     // Given a valid core
     auto test = CoreTestHarness::Init();
     dd_core_t* core = CoreTestHarness::WrapForC(test);
 
-    // And a config struct that's been initialized with the bare-minimum set of values
-    dd_rum_config config;
-    dd_rum_config_init(&config, "a991ca10-4004-4004-4004-beefbeefbeef");
+    // And a RUM config that lacks a valid application ID
+    dd_rum_config_t* config = dd_rum_config_create(
+        "this-is-not-a-valid-uuid-so-application-id-will-default-to-zero"
+    );
 
-    // When we explicitly set the struct version to 1
-    config.version = 1;
-
-    // When we attempt to register RUM with that config
-    dd_rum_t* rum = dd_rum_init(core, &config);
-
-    // Then we get a valid dd_rum_t, even in a future where RUM_CONFIG_VERSION has been
-    // bumped and is no longer 1
-    REQUIRE(rum != nullptr);
-
-    // Cleanup
-    dd_rum_destroy(rum);
-    dd_core_destroy(core);
-  }
-
-  SECTION("M reject config W version not set") {
-    // Given a valid core
-    auto test = CoreTestHarness::Init();
-    dd_core_t* core = CoreTestHarness::WrapForC(test);
-
-    // And a config struct that's just zero-filled
-    dd_rum_config config;
-    std::memset(&config, 0, sizeof(config));
-
-    // When we attempt to register RUM with that config
-    dd_rum_t* rum = dd_rum_init(core, &config);
+    // When we register the RUM feature
+    dd_rum_t* rum = dd_rum_init(core, config);
+    dd_rum_config_destroy(config);
 
     // Then we get null
     REQUIRE(rum == nullptr);
@@ -136,122 +148,191 @@ TEST_CASE("dd_rum_init", "[unit][rum][c-api]") {
     // Cleanup
     dd_core_destroy(core);
   }
-
-  SECTION("M reject config W required value not set") {
-    // Given either "" or null as our input value for application_id
-    const char* application_ids[2] = {"", nullptr};
-    for (const char* application_id : application_ids) {
-      // Given a valid core
-      auto test = CoreTestHarness::Init();
-      dd_core_t* core = CoreTestHarness::WrapForC(test);
-
-      // And a config struct that's initialized with our empty/zero application ID
-      dd_rum_config config;
-      dd_rum_config_init(&config, application_id);
-
-      // When we attempt to register RUM with that config
-      dd_rum_t* rum = dd_rum_init(core, &config);
-
-      // Then we get null
-      REQUIRE(rum == nullptr);
-
-      // Cleanup
-      dd_core_destroy(core);
-    }
-  }
 }
 
 TEST_CASE("dd_rum_config_set_context_receiver", "[unit][rum][c-api]") {
-  // Given a receiver that records the values it is given, along with the userdata
-  struct Received {
-    std::vector<dd_rum_context_message_t> messages;
-  };
-  Received received;
+  // Given a core, and a receiver that records the values it is given via its userdata
+  auto test = CoreTestHarness::Init();
+  dd_core_t* core = CoreTestHarness::WrapForC(test);
+  std::vector<dd_rum_context_message_t> received;
   auto receiver = [](const dd_rum_context_message_t* msg, void* userdata) {
-    static_cast<Received*>(userdata)->messages.push_back(*msg);
+    static_cast<std::vector<dd_rum_context_message_t>*>(userdata)->push_back(*msg);
   };
 
-  SECTION("M notify receiver with userdata W SDK runs") {
-    // Given a core with RUM configured with the receiver
-    auto test = CoreTestHarness::Init();
-    dd_core_t* core = CoreTestHarness::WrapForC(test);
-    dd_rum_config config;
-    dd_rum_config_init(&config, "a991ca10-4004-4004-4004-beefbeefbeef");
-    dd_rum_config_set_context_receiver(&config, receiver);
-    dd_rum_config_set_context_receiver_userdata(&config, &received);
-    dd_rum_t* rum = dd_rum_init(core, &config);
-
-    // When the SDK runs and a view is started
+  SECTION("M notify receiver of session, anonymous ID, and view W SDK runs") {
+    // When we register RUM with the receiver, destroying the config as soon as RUM is
+    // initialized, then run the SDK and start a view
+    dd_rum_config_t* config =
+        dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
+    dd_rum_config_set_context_receiver(config, receiver);
+    dd_rum_config_set_context_receiver_userdata(config, &received);
+    dd_rum_t* rum = dd_rum_init(core, config);
+    dd_rum_config_destroy(config);
     dd_core_start(core);
     dd_rum_start_view(rum, "main", nullptr, nullptr);
     dd_core_stop(core);
 
     // Then the receiver saw an active session, an anonymous ID, and an active view
-    // (stopping joins the thread that invokes the receiver, so all calls have
+    // (dd_core_stop joins the thread that invokes the receiver, so all calls have
     // completed)
-    REQUIRE(!received.messages.empty());
-    REQUIRE(!dd_uuid_is_zero(&received.messages.back().session_id));
-    REQUIRE(!dd_uuid_is_zero(&received.messages.back().anonymous_id));
-    REQUIRE(!dd_uuid_is_zero(&received.messages.back().view_id));
-
-    // Cleanup
+    REQUIRE(!received.empty());
+    REQUIRE(!dd_uuid_is_zero(&received.back().session_id));
+    REQUIRE(!dd_uuid_is_zero(&received.back().anonymous_id));
+    REQUIRE(!dd_uuid_is_zero(&received.back().view_id));
     dd_rum_destroy(rum);
-    dd_core_destroy(core);
   }
 
-  SECTION("M ignore receiver W config version is 1") {
-    // Given a config with a receiver set, whose version is then reset to 1, indicating
-    // a struct layout that has no receiver fields
-    auto test = CoreTestHarness::Init();
-    dd_core_t* core = CoreTestHarness::WrapForC(test);
-    dd_rum_config config;
-    dd_rum_config_init(&config, "a991ca10-4004-4004-4004-beefbeefbeef");
-    dd_rum_config_set_context_receiver(&config, receiver);
-    dd_rum_config_set_context_receiver_userdata(&config, &received);
-    config.version = 1;
-    dd_rum_t* rum = dd_rum_init(core, &config);
-    REQUIRE(rum != nullptr);
+  SECTION("M pass user and account IDs W set before SDK runs") {
+    // Given RUM configured with a receiver that copies the IDs, since the pointers are
+    // valid only during the callback
+    struct IdCapture {
+      bool saw_null = false;
+      std::string user_id;
+      std::string account_id;
+    };
+    IdCapture captured;
+    auto id_receiver = [](const dd_rum_context_message_t* msg, void* userdata) {
+      auto* c = static_cast<IdCapture*>(userdata);
+      c->saw_null = msg->user_id == nullptr || msg->account_id == nullptr;
+      c->user_id = msg->user_id ? msg->user_id : "";
+      c->account_id = msg->account_id ? msg->account_id : "";
+    };
+    dd_rum_config_t* config =
+        dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
+    dd_rum_config_set_context_receiver(config, id_receiver);
+    dd_rum_config_set_context_receiver_userdata(config, &captured);
+    dd_rum_t* rum = dd_rum_init(core, config);
+    dd_rum_config_destroy(config);
 
-    // When the SDK runs
+    // When the SDK runs with no user or account set
+    dd_core_start(core);
+    dd_core_stop(core);
+
+    // Then both IDs are non-NULL empty strings
+    REQUIRE(!captured.saw_null);
+    REQUIRE(captured.user_id.empty());
+    REQUIRE(captured.account_id.empty());
+
+    // When the SDK runs again, with a user and account set
+    dd_core_set_user_info(core, "user-1", nullptr, nullptr, nullptr);
+    dd_core_set_account_info(core, "account-1", nullptr, nullptr);
+    dd_core_start(core);
+    dd_core_stop(core);
+
+    // Then the receiver saw both IDs
+    REQUIRE(!captured.saw_null);
+    REQUIRE(captured.user_id == "user-1");
+    REQUIRE(captured.account_id == "account-1");
+    dd_rum_destroy(rum);
+  }
+
+  SECTION("M pass each change W user and account IDs change while running") {
+    // Given RUM configured with a receiver that records each message's "user,account"
+    // IDs as a string, since the pointers are valid only during the callback
+    std::vector<std::string> ids;
+    auto id_receiver = [](const dd_rum_context_message_t* msg, void* userdata) {
+      static_cast<std::vector<std::string>*>(userdata)->push_back(
+          std::string(msg->user_id) + "," + msg->account_id
+      );
+    };
+    dd_rum_config_t* config =
+        dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
+    dd_rum_config_set_context_receiver(config, id_receiver);
+    dd_rum_config_set_context_receiver_userdata(config, &ids);
+    dd_rum_t* rum = dd_rum_init(core, config);
+    dd_rum_config_destroy(config);
+    dd_core_start(core);
+
+    // When we set, then clear, the user and account IDs
+    dd_core_set_user_info(core, "user-1", nullptr, nullptr, nullptr);
+    dd_core_set_account_info(core, "account-1", nullptr, nullptr);
+    dd_core_clear_user_info(core);
+    dd_core_clear_account_info(core);
+    dd_core_stop(core);
+
+    // Then the receiver saw each change, in order, ending with both IDs cleared
+    // (stopping joins the thread that invokes the receiver, so all calls have
+    // completed)
+    REQUIRE(ids.size() >= 4);
+    const std::vector<std::string> last_four(ids.end() - 4, ids.end());
+    REQUIRE(
+        last_four ==
+        std::vector<std::string>{"user-1,", "user-1,account-1", ",account-1", ","}
+    );
+    dd_rum_destroy(rum);
+  }
+
+  SECTION("M notify receiver W userdata is set before receiver") {
+    // When we register RUM with the receiver, setting its userdata first, and run the
+    // SDK
+    dd_rum_config_t* config =
+        dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
+    dd_rum_config_set_context_receiver_userdata(config, &received);
+    dd_rum_config_set_context_receiver(config, receiver);
+    dd_rum_t* rum = dd_rum_init(core, config);
+    dd_rum_config_destroy(config);
+    dd_core_start(core);
+    dd_core_stop(core);
+
+    // Then the receiver was called with our userdata
+    REQUIRE(!received.empty());
+    dd_rum_destroy(rum);
+  }
+
+  SECTION("M report zero anonymous ID W anonymous user tracking is disabled") {
+    // When we register RUM with the receiver and with anonymous user tracking disabled,
+    // and run the SDK
+    dd_rum_config_t* config =
+        dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
+    dd_rum_config_set_context_receiver(config, receiver);
+    dd_rum_config_set_context_receiver_userdata(config, &received);
+    dd_rum_config_set_track_anonymous_user(config, false);
+    dd_rum_t* rum = dd_rum_init(core, config);
+    dd_rum_config_destroy(config);
+    dd_core_start(core);
+    dd_core_stop(core);
+
+    // Then the receiver never saw an anonymous ID
+    REQUIRE(!received.empty());
+    for (const auto& msg : received) {
+      REQUIRE(dd_uuid_is_zero(&msg.anonymous_id));
+    }
+    dd_rum_destroy(rum);
+  }
+
+  SECTION("M not notify receiver W receiver is cleared") {
+    // When we register RUM with a receiver that's set and then cleared, and run the SDK
+    dd_rum_config_t* config =
+        dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
+    dd_rum_config_set_context_receiver(config, receiver);
+    dd_rum_config_set_context_receiver_userdata(config, &received);
+    dd_rum_config_set_context_receiver(config, nullptr);
+    dd_rum_t* rum = dd_rum_init(core, config);
+    dd_rum_config_destroy(config);
+    REQUIRE(rum != nullptr);
     dd_core_start(core);
     dd_core_stop(core);
 
     // Then the receiver is never called
-    REQUIRE(received.messages.empty());
-
-    // Cleanup
+    REQUIRE(received.empty());
     dd_rum_destroy(rum);
-    dd_core_destroy(core);
   }
 
-  SECTION("M not crash W no receiver is set") {
-    // Given RUM configured without a receiver
-    auto test = CoreTestHarness::Init();
-    dd_core_t* core = CoreTestHarness::WrapForC(test);
-    dd_rum_config config;
-    dd_rum_config_init(&config, "a991ca10-4004-4004-4004-beefbeefbeef");
-    dd_rum_t* rum = dd_rum_init(core, &config);
-
-    // When the SDK runs, nothing goes wrong
-    dd_core_start(core);
-    dd_core_stop(core);
-
-    // Cleanup
-    dd_rum_destroy(rum);
-    dd_core_destroy(core);
-  }
+  // Cleanup
+  dd_core_destroy(core);
 }
 
 TEST_CASE("dd_rum usage when SDK not running", "[unit][rum][c-api]") {
   // Given an ordinary RUM config
-  dd_rum_config config;
-  dd_rum_config_init(&config, "a991ca10-4004-4004-4004-beefbeefbeef");
+  dd_rum_config_t* config =
+      dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
 
   // And a started SDK with RUM initialized from that config
   auto test = CoreTestHarness::Init();
   test.clock.FreezeAtMilliseconds(1700000000000);
   dd_core_t* core = CoreTestHarness::WrapForC(test);
-  dd_rum_t* rum = dd_rum_init(core, &config);
+  dd_rum_t* rum = dd_rum_init(core, config);
+  dd_rum_config_destroy(config);
   REQUIRE(rum);
 
   // And a series of RUM API calls that should be no-ops when the SDK isn't running
@@ -262,6 +343,12 @@ TEST_CASE("dd_rum usage when SDK not running", "[unit][rum][c-api]") {
     dd_rum_remove_attribute(rum, "attr1");
     dd_rum_start_view(rum, "bar", "Bar", nullptr);
     dd_rum_add_view_attribute(rum, "attr2", &int_100);
+    add_string_flag(rum, "flag-a", "on");
+    dd_rum_feature_flag_evaluations_t* evaluations =
+        dd_rum_feature_flag_evaluations_create();
+    set_string_flag(evaluations, "flag-b", "variant-2");
+    dd_rum_add_feature_flag_evaluations(rum, evaluations);
+    dd_rum_feature_flag_evaluations_destroy(evaluations);
     dd_rum_add_action(rum, DD_RUM_ACTION_TYPE_CUSTOM, "action1", NULL);
     dd_rum_start_resource(
         rum, "res1", DD_RUM_RESOURCE_METHOD_POST, "http://api/foo", NULL
@@ -324,12 +411,13 @@ TEST_CASE(
     "dd_rum_report_app_display_initialized once-only guard", "[unit][rum][c-api]"
 ) {
   // Given an SDK with RUM initialized and an active view
-  dd_rum_config config;
-  dd_rum_config_init(&config, "a991ca10-4004-4004-4004-beefbeefbeef");
+  dd_rum_config_t* config =
+      dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
   auto test = CoreTestHarness::Init();
   test.clock.FreezeAtMilliseconds(1700000000000);
   dd_core_t* core = CoreTestHarness::WrapForC(test);
-  dd_rum_t* rum = dd_rum_init(core, &config);
+  dd_rum_t* rum = dd_rum_init(core, config);
+  dd_rum_config_destroy(config);
   REQUIRE(rum);
   REQUIRE(dd_core_start(core));
 
@@ -368,12 +456,13 @@ TEST_CASE(
 
 TEST_CASE("dd_rum_report_app_fully_displayed once-only guard", "[unit][rum][c-api]") {
   // Given an SDK with RUM initialized and an active view
-  dd_rum_config config;
-  dd_rum_config_init(&config, "a991ca10-4004-4004-4004-beefbeefbeef");
+  dd_rum_config_t* config =
+      dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
   auto test = CoreTestHarness::Init();
   test.clock.FreezeAtMilliseconds(1700000000000);
   dd_core_t* core = CoreTestHarness::WrapForC(test);
-  dd_rum_t* rum = dd_rum_init(core, &config);
+  dd_rum_t* rum = dd_rum_init(core, config);
+  dd_rum_config_destroy(config);
   REQUIRE(rum);
   REQUIRE(dd_core_start(core));
 
@@ -458,6 +547,14 @@ TEST_CASE("dd_rum argument validation", "[unit][rum][c-api]") {
          dd_rum_add_view_attribute(rum, "baz", &str_val);
          dd_rum_remove_view_attribute(rum, "bar");
 
+         // Record feature flag evaluations, singly and in a batch
+         add_string_flag(rum, "flag-a", "on");
+         dd_rum_feature_flag_evaluations_t* evaluations =
+             dd_rum_feature_flag_evaluations_create();
+         set_string_flag(evaluations, "flag-b", "variant-2");
+         dd_rum_add_feature_flag_evaluations(rum, evaluations);
+         dd_rum_feature_flag_evaluations_destroy(evaluations);
+
          // Stop the view
          dd_rum_stop_view(rum, "my-view", nullptr);
 
@@ -473,14 +570,14 @@ TEST_CASE("dd_rum argument validation", "[unit][rum][c-api]") {
 
       // === dd_rum_init() ===
 
-      {"M print init error W dd_rum_config_t not properly initialized",
+      {"M print init error W config is null",
        [](dd_rum_config_t* config, dd_core_t* core) {
-         std::memset(config, 0, sizeof(dd_rum_config_t));
-         dd_rum_init(core, config);
+         (void)config;
+         dd_rum_init(core, nullptr);
        },
        {},
-       {"RUM initialization failed: dd_rum_config_t value must be initialized via "
-        "dd_rum_config_init"}},
+       {"RUM initialization failed: application must supply a dd_rum_config_t value to "
+        "dd_rum_init"}},
 
       {"M print init error W configured application_id is empty string",
        [](dd_rum_config_t* config, dd_core_t* core) {
@@ -488,8 +585,8 @@ TEST_CASE("dd_rum argument validation", "[unit][rum][c-api]") {
          dd_rum_init(core, config);
        },
        {},
-       {"RUM initialization failed: application_id value supplied via dd_rum_config_t "
-        "must be a valid, nonzero UUID"}},
+       {"RUM initialization failed: application_id value supplied in the RUM "
+        "config must be a valid, nonzero UUID"}},
 
       {"M print init error W configured application_id is invalid UUID",
        [](dd_rum_config_t* config, dd_core_t* core) {
@@ -497,8 +594,8 @@ TEST_CASE("dd_rum argument validation", "[unit][rum][c-api]") {
          dd_rum_init(core, config);
        },
        {},
-       {"RUM initialization failed: application_id value supplied via dd_rum_config_t "
-        "must be a valid, nonzero UUID"}},
+       {"RUM initialization failed: application_id value supplied in the RUM "
+        "config must be a valid, nonzero UUID"}},
 
       {"M print init error W configured application_id is nil UUID",
        [](dd_rum_config_t* config, dd_core_t* core) {
@@ -508,8 +605,8 @@ TEST_CASE("dd_rum argument validation", "[unit][rum][c-api]") {
          dd_rum_init(core, config);
        },
        {},
-       {"RUM initialization failed: application_id value supplied via dd_rum_config_t "
-        "must be a valid, nonzero UUID"}},
+       {"RUM initialization failed: application_id value supplied in the RUM "
+        "config must be a valid, nonzero UUID"}},
 
       // === dd_rum_add_attribute() ===
 
@@ -641,6 +738,53 @@ TEST_CASE("dd_rum argument validation", "[unit][rum][c-api]") {
        },
        {"dd_rum_remove_view_attribute call ignored: application must supply an "
         "attribute name"},
+       {}},
+
+      // === dd_rum_add_feature_flag_evaluation[s]() ===
+
+      {"M print warning W dd_rum_add_feature_flag_evaluation is called with NULL name",
+       [&](dd_rum_config_t* config, dd_core_t* core) {
+         with_rum(config, core, [](dd_rum_t* rum) {
+           dd_rum_start_view(rum, "my-view", "My View", nullptr);
+           add_string_flag(rum, nullptr, "on");
+         });
+       },
+       {"dd_rum_add_feature_flag_evaluation call ignored: application must supply a "
+        "non-empty flag name"},
+       {}},
+
+      {"M print warning W dd_rum_add_feature_flag_evaluation is called with empty name",
+       [&](dd_rum_config_t* config, dd_core_t* core) {
+         with_rum(config, core, [](dd_rum_t* rum) {
+           dd_rum_start_view(rum, "my-view", "My View", nullptr);
+           add_string_flag(rum, "", "on");
+         });
+       },
+       {"dd_rum_add_feature_flag_evaluation call ignored: application must supply a "
+        "non-empty flag name"},
+       {}},
+
+      {"M print warning W dd_rum_add_feature_flag_evaluation is called with NULL value",
+       [&](dd_rum_config_t* config, dd_core_t* core) {
+         with_rum(config, core, [](dd_rum_t* rum) {
+           dd_rum_start_view(rum, "my-view", "My View", nullptr);
+           dd_rum_add_feature_flag_evaluation(rum, "flag-a", nullptr);
+         });
+       },
+       {"dd_rum_add_feature_flag_evaluation call ignored: application must supply a "
+        "flag value"},
+       {}},
+
+      {"M print warning W dd_rum_add_feature_flag_evaluations is called with NULL "
+       "evaluations",
+       [&](dd_rum_config_t* config, dd_core_t* core) {
+         with_rum(config, core, [](dd_rum_t* rum) {
+           dd_rum_start_view(rum, "my-view", "My View", nullptr);
+           dd_rum_add_feature_flag_evaluations(rum, nullptr);
+         });
+       },
+       {"dd_rum_add_feature_flag_evaluations call ignored: application must supply a "
+        "set of feature flag evaluations"},
        {}},
 
       // === dd_rum_add_action() / dd_rum_start_action() ===
@@ -1023,14 +1167,15 @@ TEST_CASE("dd_rum argument validation", "[unit][rum][c-api]") {
   for (const auto& tt : tests) {
     DYNAMIC_SECTION(tt.name) {
       // Given a default RUM config and a core
-      dd_rum_config config;
-      dd_rum_config_init(&config, "a991ca10-4004-4004-4004-beefbeefbeef");
+      dd_rum_config_t* config =
+          dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
       auto test = CoreTestHarness::Init();
       test.clock.FreezeAtMilliseconds(1700000000000);
       dd_core_t* core = CoreTestHarness::WrapForC(test);
 
       // When we execute our test function to exercise the RUM API
-      tt.func(&config, core);
+      tt.func(config, core);
+      dd_rum_config_destroy(config);
 
       // Then we get the expected set of diagnostic warnings and errors
       REQUIRE(test.diagnostics.warning == tt.want_warnings);
@@ -2096,6 +2241,309 @@ TEST_CASE("dd_rum events", "[unit][rum][c-api]") {
        }},
 
       // === Actions (continuous: start_action(), stop_action()) ===
+
+      // === Feature flags ===
+
+      {"M send view update with feature_flags W dd_rum_add_feature_flag_evaluation "
+       "is called",
+       [](dd_rum_config_t*) {
+         // Given an ordinary RUM config
+       },
+       [](dd_rum_t* rum, MockClock& clock) {
+         // When we start a view and then record a feature flag evaluation 5ms later
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         clock.TickMilliseconds(5);
+         add_string_flag(rum, "flag-a", "on");
+       },
+       [](const nlohmann::json& events) {
+         // Then we get the initial view event, with no feature flags
+         REQUIRE(events.size() == 2);
+         REQUIRE(!events[0].contains("feature_flags"));
+
+         // And a view update that carries the evaluated flag
+         RequireEventMatch(events[1], DATADOG_RUM_EVENT_LITERAL(R"({
+            "type": "view",
+            "date": 1700000000000,
+            "ddtags": "service:mock-service,version:mock-application-version,env:mock-env,sdk_version:1.2.3",
+            "os": {
+              "name": "MockOS",
+              "version": "1.0.0",
+              "build": "12345",
+              "version_major": "1"
+            },
+            "device": {
+              "type": "desktop",
+              "name": "MockDevice",
+              "model": "MockModel",
+              "brand": "MockBrand",
+              "architecture": "x86_64",
+              "locale": "en-US",
+              "time_zone": "UTC"
+            },
+            "application": {
+              "id": "a991ca10-4004-4004-4004-beefbeefbeef"
+            },
+            "session": {
+              "id": "${__NONZERO_UUID__}",
+              "type": "user",
+              "is_active": true
+            },
+            "view": {
+              "id": "${__NONZERO_UUID__}",
+              "url": "my-view",
+              "name": "My View",
+              "is_active": true,
+              "time_spent": 5000000,
+              "action": {"count": 0},
+              "error": {"count": 0},
+              "resource": {"count": 0}
+            },
+            "_dd": {
+              "format_version": 2,
+              "document_version": 1
+            },
+            "feature_flags": {
+              "flag-a": "on"
+            }
+          })"));
+       }},
+
+      {"M send a single view update W dd_rum_add_feature_flag_evaluations is called",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we start a view and record two evaluations in a batch
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         dd_rum_feature_flag_evaluations_t* evaluations =
+             dd_rum_feature_flag_evaluations_create();
+         set_string_flag(evaluations, "flag-a", "on");
+         set_string_flag(evaluations, "flag-b", "variant-2");
+         dd_rum_add_feature_flag_evaluations(rum, evaluations);
+
+         // And then modify the set after the call
+         set_string_flag(evaluations, "flag-a", "off");
+         dd_rum_feature_flag_evaluations_destroy(evaluations);
+       },
+       [](const nlohmann::json& events) {
+         // Then we get the initial view event and a single view update, carrying both
+         // flags with the values they had when the call was made
+         REQUIRE(events.size() == 2);
+         REQUIRE(
+             events[1]["feature_flags"] ==
+             nlohmann::json{{"flag-a", "on"}, {"flag-b", "variant-2"}}
+         );
+       }},
+
+      {"M retain value types W feature flags are evaluated to non-string values",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we record flags evaluating to a boolean, an integer, and an object,
+         // both singly and in a batch
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         dd_attribute_t bool_val = dd_attribute_bool(true);
+         dd_rum_add_feature_flag_evaluation(rum, "flag-bool", &bool_val);
+
+         dd_attribute_t int_val = dd_attribute_int(1);
+         dd_attribute_t str_val = dd_attribute_string("blue");
+         dd_attribute_t obj_val = dd_attribute_object(1);
+         dd_attribute_object_property_set(&obj_val, "color", &str_val);
+         dd_rum_feature_flag_evaluations_t* evaluations =
+             dd_rum_feature_flag_evaluations_create();
+         dd_rum_feature_flag_evaluations_set(evaluations, "flag-int", &int_val);
+         dd_rum_feature_flag_evaluations_set(evaluations, "flag-obj", &obj_val);
+         dd_rum_add_feature_flag_evaluations(rum, evaluations);
+         dd_rum_feature_flag_evaluations_destroy(evaluations);
+
+         dd_attribute_free(&bool_val);
+         dd_attribute_free(&int_val);
+         dd_attribute_free(&str_val);
+         dd_attribute_free(&obj_val);
+       },
+       [](const nlohmann::json& events) {
+         // Then the latest view update carries each value with its original type
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 3);
+         REQUIRE(
+             views[2]["feature_flags"] ==
+             nlohmann::json{
+                 {"flag-bool", true}, {"flag-int", 1}, {"flag-obj", {{"color", "blue"}}}
+             }
+         );
+       }},
+
+      {"M ignore entry W dd_rum_feature_flag_evaluations_set is called with empty name",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we build a set with one valid entry and one entry with an empty name
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         dd_rum_feature_flag_evaluations_t* evaluations =
+             dd_rum_feature_flag_evaluations_create();
+         set_string_flag(evaluations, "flag-a", "on");
+         set_string_flag(evaluations, "", "on");
+         dd_rum_add_feature_flag_evaluations(rum, evaluations);
+         dd_rum_feature_flag_evaluations_destroy(evaluations);
+       },
+       [](const nlohmann::json& events) {
+         // Then the view update carries only the valid entry
+         REQUIRE(events.size() == 2);
+         REQUIRE(events[1]["feature_flags"] == nlohmann::json{{"flag-a", "on"}});
+       }},
+
+      {"M send no view update W dd_rum_add_feature_flag_evaluations is called with an "
+       "empty set",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we start a view and record an empty set of evaluations
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         dd_rum_feature_flag_evaluations_t* evaluations =
+             dd_rum_feature_flag_evaluations_create();
+         dd_rum_add_feature_flag_evaluations(rum, evaluations);
+         dd_rum_feature_flag_evaluations_destroy(evaluations);
+       },
+       [](const nlohmann::json& events) {
+         // Then only the initial view event is sent
+         REQUIRE(events.size() == 1);
+       }},
+
+      {"M keep latest value per flag W a flag is evaluated more than once",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we record two flags, then re-evaluate the first of them
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         add_string_flag(rum, "flag-a", "on");
+         add_string_flag(rum, "flag-b", "variant-2");
+         add_string_flag(rum, "flag-a", "off");
+         dd_rum_stop_view(rum, "my-view", nullptr);
+       },
+       [](const nlohmann::json& events) {
+         // Then the final view event has the latest value for each flag
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 5);
+         REQUIRE(
+             views[4]["feature_flags"] ==
+             nlohmann::json{{"flag-a", "off"}, {"flag-b", "variant-2"}}
+         );
+       }},
+
+      {"M reset feature flags W a new view is started",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we record a flag in one view, then start another view
+         dd_rum_start_view(rum, "first-view", "First View", nullptr);
+         add_string_flag(rum, "flag-a", "on");
+         dd_rum_start_view(rum, "second-view", "Second View", nullptr);
+       },
+       [](const nlohmann::json& events) {
+         // Then the first view's final event keeps its flags
+         auto views = filter_events("view", events);
+         REQUIRE(views.size() == 4);
+         REQUIRE(views[2]["view"]["url"] == "first-view");
+         REQUIRE(views[2]["feature_flags"] == nlohmann::json{{"flag-a", "on"}});
+
+         // And the second view starts with no flags
+         REQUIRE(views[3]["view"]["url"] == "second-view");
+         REQUIRE(!views[3].contains("feature_flags"));
+       }},
+
+      {"M drop evaluation W no view is active",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we record a flag before any view exists, then start a view
+         add_string_flag(rum, "flag-a", "on");
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+       },
+       [](const nlohmann::json& events) {
+         // Then the view has no feature flags
+         REQUIRE(events.size() == 1);
+         REQUIRE(!events[0].contains("feature_flags"));
+       }},
+
+      {"M include feature_flags in error event W dd_rum_add_error is called",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock& clock) {
+         // When we record a flag in a view and then record an error at T+5ms
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         add_string_flag(rum, "flag-a", "on");
+         clock.TickMilliseconds(5);
+         dd_rum_add_error(
+             rum,
+             DD_RUM_ERROR_SOURCE_SOURCE,
+             "Something went wrong",
+             "AssertionError",
+             "stack\ntrace",
+             NULL
+         );
+       },
+       [](const nlohmann::json& events) {
+         // Then the error event carries the view's feature flags
+         auto errors = filter_events("error", events);
+         REQUIRE(errors.size() == 1);
+         RequireEventMatch(errors[0], DATADOG_RUM_EVENT_LITERAL(R"({
+            "type": "error",
+            "date": 1700000000005,
+            "ddtags": "service:mock-service,version:mock-application-version,env:mock-env,sdk_version:1.2.3",
+            "os": {
+              "name": "MockOS",
+              "version": "1.0.0",
+              "build": "12345",
+              "version_major": "1"
+            },
+            "device": {
+              "type": "desktop",
+              "name": "MockDevice",
+              "model": "MockModel",
+              "brand": "MockBrand",
+              "architecture": "x86_64",
+              "locale": "en-US",
+              "time_zone": "UTC"
+            },
+            "application": {
+              "id": "a991ca10-4004-4004-4004-beefbeefbeef"
+            },
+            "session": {
+              "id": "${__NONZERO_UUID__}",
+              "type": "user"
+            },
+            "view": {
+              "id": "${__NONZERO_UUID__}",
+              "url": "my-view",
+              "name": "My View"
+            },
+            "error": {
+              "message": "Something went wrong",
+              "type": "AssertionError",
+              "stack": "stack\ntrace",
+              "source": "source",
+              "category": "Exception"
+            },
+            "_dd": {
+              "format_version": 2
+            },
+            "feature_flags": {
+              "flag-a": "on"
+            }
+          })"));
+       }},
+
+      {"M include feature_flags in error event W resource is ended via "
+       "dd_rum_stop_resource_with_error",
+       [](dd_rum_config_t*) {},
+       [](dd_rum_t* rum, MockClock&) {
+         // When we record a flag in a view, then a resource in that view fails
+         dd_rum_start_view(rum, "my-view", "My View", nullptr);
+         add_string_flag(rum, "flag-a", "on");
+         dd_rum_start_resource(
+             rum, "res1", DD_RUM_RESOURCE_METHOD_GET, "http://api/foo", NULL
+         );
+         dd_rum_stop_resource_with_error(
+             rum, "res1", "Timed out", "TimeoutError", NULL, true, 0, NULL
+         );
+       },
+       [](const nlohmann::json& events) {
+         // Then the resource's error event carries the view's feature flags
+         auto errors = filter_events("error", events);
+         REQUIRE(errors.size() == 1);
+         REQUIRE(errors[0]["feature_flags"] == nlohmann::json{{"flag-a", "on"}});
+       }},
 
       {"M not send action event W action remains active",
        [](dd_rum_config_t*) {
@@ -4487,16 +4935,17 @@ TEST_CASE("dd_rum events", "[unit][rum][c-api]") {
       // Given a RUM config modified as our test case demands. Default
       // track_anonymous_user to false here so that unrelated test cases' event
       // assertions aren't disrupted by a usr.anonymous_id value they don't expect.
-      dd_rum_config config;
-      dd_rum_config_init(&config, "a991ca10-4004-4004-4004-beefbeefbeef");
-      config.track_anonymous_user = false;
-      tt.config_func(&config);
+      dd_rum_config_t* config =
+          dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
+      dd_rum_config_set_track_anonymous_user(config, false);
+      tt.config_func(config);
 
       // And a started SDK with RUM initialized from that config
       auto test = CoreTestHarness::Init();
       test.clock.FreezeAtMilliseconds(1700000000000);
       dd_core_t* core = CoreTestHarness::WrapForC(test);
-      dd_rum_t* rum = dd_rum_init(core, &config);
+      dd_rum_t* rum = dd_rum_init(core, config);
+      dd_rum_config_destroy(config);
       REQUIRE(rum);
       REQUIRE(dd_core_start(core));
 
@@ -4506,10 +4955,16 @@ TEST_CASE("dd_rum events", "[unit][rum][c-api]") {
       // And stop the core to flush all events and HTTP requests
       dd_core_stop(core);
 
-      // Then RUM sends 0 or more JSON events
+      // Then RUM sends 0 or more JSON events, as newline-delimited JSON
+      for (const MockHttpRequest& req : test.client.requests) {
+        REQUIRE(
+            req.headers.find("Content-Type: text/plain;charset=UTF-8") !=
+            std::string::npos
+        );
+      }
       nlohmann::json events;
       if (!test.client.requests.empty()) {
-        events = MergeJsonArrays(test.client.requests);
+        events = MergeNdjson(test.client.requests);
       }
 
       // And the SDK produces no diagnostic errors or warnings

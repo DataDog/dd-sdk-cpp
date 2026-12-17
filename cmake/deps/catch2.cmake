@@ -14,3 +14,8 @@ FetchContent_Declare(
     URL_MD5 "e06399e3f661b72080a0eabe9643b461"
 )
 FetchContent_MakeAvailable(Catch2)
+
+# When _UNICODE is defined (as in CI's Windows UNICODE builds), Catch2WithMain defines
+# wmain() instead of main(), which fails to link into our console test executable.
+# Always use main().
+target_compile_definitions(Catch2WithMain PRIVATE DO_NOT_USE_WMAIN)

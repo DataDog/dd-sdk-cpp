@@ -308,94 +308,94 @@ TEST_CASE("Core Lifecycle", "[unit]") {
 }
 
 /**
- * Feature that records OnBeforeCoreStop() calls and posts work to the context thread
+ * Feature that records PrepareToStop() calls and posts work to the context thread
  * from inside it, as a feature flushing buffered data would.
  */
-class BeforeCoreStopFeature : public MockFeature {
+class PrepareToStopFeature : public MockFeature {
  public:
-  std::atomic<int> num_before_core_stop_calls{0};
-  int num_stop_calls_at_before_core_stop{-1};
-  bool before_core_stop_post_accepted{false};
+  std::atomic<int> num_prepare_to_stop_calls{0};
+  int num_stop_calls_at_prepare_to_stop{-1};
+  bool prepare_to_stop_post_accepted{false};
   std::atomic<bool> posted_func_ran{false};
   std::atomic<bool> posted_event_written{false};
 
-  BeforeCoreStopFeature(const char (&id_fourcc)[5], std::string_view feature_name)
+  PrepareToStopFeature(const char (&id_fourcc)[5], std::string_view feature_name)
       : MockFeature(CreateFeatureId(id_fourcc), feature_name) {}
 
- public:
-  void OnBeforeCoreStop() override {
-    num_before_core_stop_calls++;
-    num_stop_calls_at_before_core_stop = num_stop_calls;
-    before_core_stop_post_accepted = _scope->ExecuteOnContextThread(
+ protected:
+  void PrepareToStop() override {
+    num_prepare_to_stop_calls++;
+    num_stop_calls_at_prepare_to_stop = num_stop_calls;
+    prepare_to_stop_post_accepted = _scope->ExecuteOnContextThread(
         [this](const CoreContext&, const EventWriter& writer, const MessagePublisher&) {
           posted_func_ran = true;
-          posted_event_written = writer("final-flush", {}, false);
+          posted_event_written = writer.WriteCopy("final-flush", {}, false);
         }
     );
   }
 };
 
-TEST_CASE("Core OnBeforeCoreStop", "[unit][core]") {
+TEST_CASE("Core PrepareToStop", "[unit][core]") {
   DiagnosticMessageBuffer diagnostics;
 
-  SECTION("M call OnBeforeCoreStop on each feature before Stop W core is stopped") {
+  SECTION("M call PrepareToStop on each feature before Stop W core is stopped") {
     impl::Core core = _make_core(diagnostics);
     REQUIRE(core.Init());
-    auto first = std::make_shared<BeforeCoreStopFeature>("FRST", "first");
-    auto second = std::make_shared<BeforeCoreStopFeature>("SCND", "second");
+    auto first = std::make_shared<PrepareToStopFeature>("FRST", "first");
+    auto second = std::make_shared<PrepareToStopFeature>("SCND", "second");
     REQUIRE(core.RegisterFeature(first));
     REQUIRE(core.RegisterFeature(second));
     REQUIRE(core.Start());
-    REQUIRE(first->num_before_core_stop_calls == 0);
-    REQUIRE(second->num_before_core_stop_calls == 0);
+    REQUIRE(first->num_prepare_to_stop_calls == 0);
+    REQUIRE(second->num_prepare_to_stop_calls == 0);
 
     core.Stop();
 
     for (const auto& feature : {first, second}) {
-      CHECK(feature->num_before_core_stop_calls == 1);
-      // OnBeforeCoreStop() ran before Stop()
-      CHECK(feature->num_stop_calls_at_before_core_stop == 0);
+      CHECK(feature->num_prepare_to_stop_calls == 1);
+      // PrepareToStop() ran before Stop()
+      CHECK(feature->num_stop_calls_at_prepare_to_stop == 0);
       CHECK(feature->num_stop_calls == 1);
     }
   }
 
-  SECTION("M run work posted from OnBeforeCoreStop W core is stopped") {
+  SECTION("M run work posted from PrepareToStop W core is stopped") {
     impl::Core core = _make_core(diagnostics);
     REQUIRE(core.Init());
-    auto feature = std::make_shared<BeforeCoreStopFeature>("FRST", "first");
+    auto feature = std::make_shared<PrepareToStopFeature>("FRST", "first");
     REQUIRE(core.RegisterFeature(feature));
     REQUIRE(core.Start());
 
     core.Stop();
 
     // The post was accepted, and the context thread drained it before exiting
-    CHECK(feature->before_core_stop_post_accepted);
+    CHECK(feature->prepare_to_stop_post_accepted);
     CHECK(feature->posted_func_ran);
     CHECK(feature->posted_event_written);
   }
 
-  SECTION("M not call OnBeforeCoreStop W core was never started") {
+  SECTION("M not call PrepareToStop W core was never started") {
     impl::Core core = _make_core(diagnostics);
     REQUIRE(core.Init());
-    auto feature = std::make_shared<BeforeCoreStopFeature>("FRST", "first");
+    auto feature = std::make_shared<PrepareToStopFeature>("FRST", "first");
     REQUIRE(core.RegisterFeature(feature));
 
     core.Stop();
 
-    CHECK(feature->num_before_core_stop_calls == 0);
+    CHECK(feature->num_prepare_to_stop_calls == 0);
   }
 
-  SECTION("M not call OnBeforeCoreStop again W Stop is called twice") {
+  SECTION("M not call PrepareToStop again W Stop is called twice") {
     impl::Core core = _make_core(diagnostics);
     REQUIRE(core.Init());
-    auto feature = std::make_shared<BeforeCoreStopFeature>("FRST", "first");
+    auto feature = std::make_shared<PrepareToStopFeature>("FRST", "first");
     REQUIRE(core.RegisterFeature(feature));
     REQUIRE(core.Start());
 
     core.Stop();
     core.Stop();
 
-    CHECK(feature->num_before_core_stop_calls == 1);
+    CHECK(feature->num_prepare_to_stop_calls == 1);
   }
 }
 
@@ -433,7 +433,7 @@ TEST_CASE("Core anonymous_id", "[unit]") {
   // Whether that id is ever exposed on events is a decision made later by RUM (see
   // cpp/rum_cpp_api_test.cpp); these tests only cover the underlying persistence.
   DiagnosticMessageBuffer diagnostics;
-  static const char* kIdFilePath = "app/.datadog/.core/id";
+  static const char* ID_FILE_PATH = "app/.datadog/.core/id";
 
   SECTION("M generate and persist a new id W Init is called and none exists") {
     // Given a core with no anonymous_id file yet
@@ -444,8 +444,8 @@ TEST_CASE("Core anonymous_id", "[unit]") {
     REQUIRE(core.Init());
 
     // Then a valid, persisted UUID text value now exists on disk
-    REQUIRE(fs->IsFile(kIdFilePath));
-    std::string id = fs->Cat(kIdFilePath);
+    REQUIRE(fs->IsFile(ID_FILE_PATH));
+    std::string id = fs->Cat(ID_FILE_PATH);
     REQUIRE(id.size() == 36);
     REQUIRE(UUID::Parse(id).has_value());
   }
@@ -456,13 +456,13 @@ TEST_CASE("Core anonymous_id", "[unit]") {
     impl::Core core = _make_core_with_fs(diagnostics, fs);
     const UUID existing = UUID::Random();
     fs->Mkdirs("app/.datadog/.core");
-    fs->Touch(kIdFilePath, existing.ToString());
+    fs->Touch(ID_FILE_PATH, existing.ToString());
 
     // When Init() is called
     REQUIRE(core.Init());
 
     // Then the persisted value is left unchanged
-    REQUIRE(fs->Cat(kIdFilePath) == existing.ToString());
+    REQUIRE(fs->Cat(ID_FILE_PATH) == existing.ToString());
   }
 
   SECTION("M regenerate the id W Init is called and the existing id file is corrupt") {
@@ -470,13 +470,13 @@ TEST_CASE("Core anonymous_id", "[unit]") {
     MockFilesystem* fs = nullptr;
     impl::Core core = _make_core_with_fs(diagnostics, fs);
     fs->Mkdirs("app/.datadog/.core");
-    fs->Touch(kIdFilePath, "not-a-valid-uuid");
+    fs->Touch(ID_FILE_PATH, "not-a-valid-uuid");
 
     // When Init() is called
     REQUIRE(core.Init());
 
     // Then the corrupt file is overwritten with a newly-generated, valid id
-    std::string id = fs->Cat(kIdFilePath);
+    std::string id = fs->Cat(ID_FILE_PATH);
     REQUIRE(UUID::Parse(id).has_value());
   }
 
@@ -496,7 +496,7 @@ TEST_CASE("Core anonymous_id", "[unit]") {
     REQUIRE(core.Init());
 
     // But no anonymous_id file is ever produced
-    REQUIRE_FALSE(fs->IsFile(kIdFilePath));
+    REQUIRE_FALSE(fs->IsFile(ID_FILE_PATH));
   }
 }
 

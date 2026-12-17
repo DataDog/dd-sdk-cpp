@@ -52,6 +52,11 @@ class CapturedRequest:
     def json(self):
         return json.loads(self.body)
 
+    @property
+    def ndjson(self) -> list:
+        """Parses a newline-delimited JSON body into a list of values, one per line."""
+        return [json.loads(line) for line in self.body.splitlines()]
+
 
 class ProxyAddon:
     def __init__(self):

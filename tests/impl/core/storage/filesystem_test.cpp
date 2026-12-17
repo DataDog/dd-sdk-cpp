@@ -35,7 +35,7 @@ TEST_CASE("IFilesystem directory operations", "[unit][storage][filesystem]") {
     REQUIRE((dir_path.Set(temp.path) && dir_path.Append("newdir")));
 
     // When we create the directory
-    const FilesystemResult result = fs->CreateDirectory(MakePlatformPath(dir_path));
+    const FilesystemResult result = fs->MakeDirectory(MakePlatformPath(dir_path));
 
     // Then the operation succeeds
     REQUIRE(result == FilesystemResult::OK);
@@ -54,7 +54,7 @@ TEST_CASE("IFilesystem directory operations", "[unit][storage][filesystem]") {
     REQUIRE((dir_path.Set(temp.path) && dir_path.Append("existingdir")));
 
     // When we attempt to create it again
-    const FilesystemResult result = fs->CreateDirectory(MakePlatformPath(dir_path));
+    const FilesystemResult result = fs->MakeDirectory(MakePlatformPath(dir_path));
 
     // Then the operation returns AlreadyExistsAsDirectory
     REQUIRE(result == FilesystemResult::AlreadyExistsAsDirectory);
@@ -70,7 +70,7 @@ TEST_CASE("IFilesystem directory operations", "[unit][storage][filesystem]") {
     REQUIRE((file_path.Set(temp.path) && file_path.Append("somefile")));
 
     // When we attempt to create a directory at that same path
-    const FilesystemResult result = fs->CreateDirectory(MakePlatformPath(file_path));
+    const FilesystemResult result = fs->MakeDirectory(MakePlatformPath(file_path));
 
     // Then the operation returns AlreadyExists or PermissionDenied
     REQUIRE(
@@ -89,7 +89,7 @@ TEST_CASE("IFilesystem directory operations", "[unit][storage][filesystem]") {
 
     // When we attempt to create the child directory
     const FilesystemResult result =
-        fs->CreateDirectory(MakePlatformPath(nonexistent_parent));
+        fs->MakeDirectory(MakePlatformPath(nonexistent_parent));
 
     // Then the operation returns DoesNotExist
     REQUIRE(result == FilesystemResult::DoesNotExist);

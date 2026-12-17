@@ -41,9 +41,10 @@ TEST_CASE("dd_core account info", "[unit][core]" FEATURE_TAGS "[c-api]") {
   dd_logger_t* logger = dd_logger_create(logging, nullptr);
 
   // And an active RUM API
-  dd_rum_config_t rum_config;
-  dd_rum_config_init(&rum_config, "a991ca10-4004-4004-4004-beefbeefbeef");
-  dd_rum_t* rum = dd_rum_init(core, &rum_config);
+  dd_rum_config_t* rum_config =
+      dd_rum_config_create("a991ca10-4004-4004-4004-beefbeefbeef");
+  dd_rum_t* rum = dd_rum_init(core, rum_config);
+  dd_rum_config_destroy(rum_config);
 
   // And a helper function that will cause each feature to produce one or more event
   // payloads, then resolve those event payloads, parse the value assigned to "account",
@@ -83,7 +84,7 @@ TEST_CASE("dd_core account info", "[unit][core]" FEATURE_TAGS "[c-api]") {
 
     // Extract the raw JSON objects corresponding to each feature's events
     auto log_events = MergeJsonArrays(test.client.requests, "/api/v2/logs");
-    auto rum_events = MergeJsonArrays(test.client.requests, "/api/v2/rum");
+    auto rum_events = MergeNdjson(test.client.requests, "/api/v2/rum");
 
     // Logging should have produced exactly one event, and its account info, if present,
     // should be stored as a property called "account"
@@ -102,7 +103,7 @@ TEST_CASE("dd_core account info", "[unit][core]" FEATURE_TAGS "[c-api]") {
     for (const auto& rum_event : rum_events) {
       auto event_type = rum_event.value("type", nlohmann::json{});
       REQUIRE(event_type.is_string());
-      rum_event_types.insert(event_type);
+      rum_event_types.insert(event_type.get<std::string>());
       REQUIRE(rum_event.value("account", nlohmann::json{}) == rum_account_info);
     }
     REQUIRE(rum_event_types == rum_event_types_tested);

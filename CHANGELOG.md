@@ -1,3 +1,38 @@
+## 0.11.0
+
+### Features
+
+- RUM now exposes `AddFeatureFlagEvaluation` and `AddFeatureFlagEvaluations`, allowing feature flag names and their evaluated values (as `dd_attribute_t` or `datadog::Attribute`) to be reported and surfaced in RUM views and session data.
+
+### Fixes
+
+- The SDK now builds cleanly on Windows when `UNICODE` (or `_UNICODE`) is defined.
+
+## 0.10.0
+
+### Breaking Changes
+
+- The C API config types (`dd_core_config_t`, `dd_rum_config_t`, `dd_logger_config_t`, `dd_crash_reporting_config_t`, `dd_profiling_config_t`) are now opaque handles: callers must use the new `dd_*_config_create()` / `dd_*_config_destroy()` functions instead of stack-allocating structs and calling `dd_*_config_init()`.
+
+### Features
+
+- Individual SDK features (`DD_FEATURE_LOGGING`, `DD_FEATURE_RUM`, `DD_FEATURE_CRASH_REPORTING`, `DD_FEATURE_PROFILING`) can now be disabled at CMake configure-time to produce a smaller library that omits the corresponding APIs and implementation code.
+- The context-changed callback now includes the current user ID and account ID, providing empty strings when those values have not been set.
+- `DD_SITE_UK1` and `datadog::Site::uk1` are now supported.
+
+### Fixes
+
+- The SDK nows uploads data at more frequent intervals, consistent with the iOS and Android SDKs.
+- Fixed a bug where JSON values parsed as `double` could be parsed incorrectly on certain platforms when the value was subnormal.
+
+## 0.9.0
+
+### Fixes
+
+- Linux builds no longer require `libuuid`; UUID generation now uses `getrandom()` directly with a `/dev/urandom`-based fallback, requiring glibc 2.25 or newer.
+- Linux shared-library builds with `DD_CRASH_MODE=crashpad` no longer fail due to the CMake `LINKER:` prefix being passed through to Clang/GN unchanged.
+- We now publish a static-library release artifact for Linux that's built with `clang/libc++` targeting a glibc 2.28 sysroot.
+
 ## 0.8.1
 
 ### Features

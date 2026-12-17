@@ -30,6 +30,7 @@
 #include "mock/clock.hpp"
 #include "support/context.hpp"
 #include "support/diagnostics.hpp"
+#include "support/event_writer.hpp"
 
 namespace timeseries_test {
 
@@ -180,7 +181,7 @@ struct WriterCapture final {
   size_t bypass_writes = 0;
 
   EventWriter Writer() {
-    return [this](Block event, Block metadata, bool bypass) {
+    return MakeTestEventWriter([this](Block event, Block metadata, bool bypass) {
       {
         std::lock_guard lock(mutex);
         events.emplace_back(event);
@@ -194,7 +195,7 @@ struct WriterCapture final {
         cv.notify_all();
       }
       return result;
-    };
+    });
   }
 
   /** Main thread only, after the threads that wrote have been joined or waited for. */
