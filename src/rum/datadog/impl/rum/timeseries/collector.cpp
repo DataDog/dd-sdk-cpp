@@ -69,7 +69,17 @@ TimeseriesCollector::~TimeseriesCollector() {
   // No-op if Shutdown() was already called. Otherwise the tasks would outlive the
   // collector: they hold their pipelines, and once the deadline passes they could no
   // longer reach the collector to cancel themselves
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+  // Shutdown() may log a failure to the application's diagnostic handler, once
+  // collection has stopped: an exception thrown from it must not escape the destructor
+  // and terminate the application. Not logged, as that would call the handler again
+  try {
+    Shutdown();
+  } catch (...) {  // NOLINT(bugprone-empty-catch)
+  }
+#else
   Shutdown();
+#endif
 }
 
 void TimeseriesCollector::SetSessionState(

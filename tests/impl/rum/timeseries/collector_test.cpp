@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -544,5 +545,28 @@ TEST_CASE("TimeseriesCollector failures", "[unit][rum][timeseries]") {
     // Then the handler ran, and could take the lock
     CHECK(called_back);
   }
+
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+  SECTION("M not let the exception escape W the handler throws while destroyed") {
+    // Given a collector whose final batches will be rejected, and a diagnostic handler
+    // that throws
+    Harness h;
+    h.close_result = false;
+    h.collector->SetSessionState(h.State(SomeSession()));
+    h.on_log = [] { throw std::runtime_error("handler failed"); };
+
+    // When the collector is destroyed while collecting, which logs the rejection:
+    // were the exception to escape the destructor, the process would terminate
+    h.collector.reset();
+
+    // Then collection stopped before the failure was logged
+    CHECK(h.tasks.empty());
+    CHECK(h.created[0]->closes == 1);
+    CHECK(h.created[1]->closes == 1);
+    std::lock_guard lock(h.diagnostics.mutex);
+    REQUIRE(h.diagnostics.error.size() == 1);
+    CHECK(h.diagnostics.error[0].find("rejected") != std::string::npos);
+  }
+#endif
 #endif
 }
