@@ -39,6 +39,7 @@ struct NamedValueList {
   bool Has(std::string_view name) const;
   std::string_view Get(std::string_view name) const;
   int64_t GetInt(std::string_view name) const;
+  float GetFloat(std::string_view name) const;
   bool GetFlag(std::string_view name) const;
 };
 

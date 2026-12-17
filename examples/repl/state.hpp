@@ -9,6 +9,7 @@
 #include <array>
 #include <fstream>
 #include <memory>
+#include <optional>
 
 #include "datadog.hpp"
 
@@ -57,4 +58,9 @@ struct State {
 
   // Profiling API (the SDK feature, unrelated to start-profile and stop-profile above)
   std::shared_ptr<datadog::Profiling> profiling;
+
+  // Network instrumentation API
+  std::array<std::shared_ptr<datadog::NetworkAdapter>, 16> network_adapters;
+  size_t num_network_adapters{0};
+  std::array<std::optional<datadog::RequestTrace>, 16> request_traces;
 };

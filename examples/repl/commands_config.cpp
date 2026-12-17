@@ -208,6 +208,14 @@ CommandResult HandleSetConfig(State& state, const CommandInput& args) {
     return CommandResult::Error("Invalid batch processing level!");
   }
 
+  if (args.Peek() == "first-party-hosts") {
+    if (auto value_opt = ParseFirstPartyHosts(args.Shift())) {
+      state.config.SetFirstPartyHosts(*value_opt);
+      return CommandResult::OK("CoreConfig::SetFirstPartyHosts()");
+    }
+    return CommandResult::Error("Invalid first party hosts!");
+  }
+
   // set-config custom-endpoint-url <value>
   if (args.Peek() == "custom-endpoint-url") {
     std::string_view value = args[1];

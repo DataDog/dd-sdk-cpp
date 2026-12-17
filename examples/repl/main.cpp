@@ -82,6 +82,9 @@ CommandResult Handle(State& state, const CommandInput& input) {
   if (input.Peek() == "clear-account-info") {
     return HandleClearAccountInfo(state, input.Shift());
   }
+  if (input.Peek() == "create-network-adapter") {
+    return HandleCreateNetworkAdapter(state, input.Shift());
+  }
   if (input.Peek() == "start-core") {
     return HandleStartCore(state, input.Shift());
   }
@@ -185,6 +188,14 @@ CommandResult Handle(State& state, const CommandInput& input) {
   // datadog::Profiling
   if (input.Peek() == "register-profiling") {
     return HandleRegisterProfiling(state, input.Shift());
+  }
+
+  // datadog::NetworkAdapter
+  if (input.Peek() == "get-trace-for-hostname") {
+    return HandleGetTraceForHostname(state, input.Shift());
+  }
+  if (input.Peek() == "get-trace-for-url") {
+    return HandleGetTraceForUrl(state, input.Shift());
   }
 
   return CommandResult::Error("Unrecognized command.");

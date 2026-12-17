@@ -18,6 +18,14 @@ struct State;
 // Returns nullopt when no attr: tokens are present.
 std::optional<datadog::Attribute> CollectAttributes(const NamedValueList& named);
 
+/**
+ * Parses a FirstPartyHosts struct with the following format: `api.example.com=b3
+ * example.com=datadog,tracecontext other.test.com shop.example.com=default`
+ *
+ * If the header types are omitted like in "other.test.com" above, `default` is assumed.
+ */
+std::optional<datadog::FirstPartyHosts> ParseFirstPartyHosts(const CommandInput& args);
+
 // util
 CommandResult HandleSource(State& state, const CommandInput& args);
 CommandResult HandleSleep(State& state, const CommandInput& args);
@@ -81,3 +89,8 @@ CommandResult HandleCrash(State& state, const CommandInput& args);
 
 // profiling (the SDK feature)
 CommandResult HandleRegisterProfiling(State& state, const CommandInput& args);
+
+// network instrumentation
+CommandResult HandleCreateNetworkAdapter(State& state, const CommandInput& args);
+CommandResult HandleGetTraceForHostname(State& state, const CommandInput& args);
+CommandResult HandleGetTraceForUrl(State& state, const CommandInput& args);

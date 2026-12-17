@@ -7,13 +7,50 @@
 #include <charconv>
 #include <chrono>
 #include <iostream>
+#include <optional>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "datadog.hpp"
 
 #include "repl/buffer.hpp"
 #include "repl/commands.hpp"
 #include "repl/state.hpp"
+
+namespace {
+
+std::optional<datadog::TracingHeaderTypes> ParseTracingHeaderTypes(std::string_view s) {
+  if (s == "none") {
+    return datadog::TracingHeaderTypes::None;
+  }
+
+  auto types = datadog::TracingHeaderTypes::None;
+  while (true) {
+    const size_t delimiter = s.find(',');
+    const auto type = s.substr(0, delimiter);
+    if (type == "datadog") {
+      types = types | datadog::TracingHeaderTypes::Datadog;
+    } else if (type == "b3") {
+      types = types | datadog::TracingHeaderTypes::B3;
+    } else if (type == "b3multi") {
+      types = types | datadog::TracingHeaderTypes::B3multi;
+    } else if (type == "tracecontext") {
+      types = types | datadog::TracingHeaderTypes::Tracecontext;
+    } else if (type == "default") {
+      types = types | datadog::TracingHeaderTypes::Default;
+    } else {
+      return std::nullopt;
+    }
+
+    if (delimiter == std::string_view::npos) {
+      return types;
+    }
+    s.remove_prefix(delimiter + 1);
+  }
+}
+
+}  // namespace
 
 CommandResult HandleSource(State& state, const CommandInput& args) {
   auto pos = args.Positional();
@@ -94,4 +131,31 @@ CommandResult HandleUrl(State& state, const CommandInput& args) {
 CommandResult HandleNop(State&, const CommandInput& args) {
   auto message = Unquote(args[0]);
   return CommandResult::OK(message.empty() ? "nop" : message);
+}
+
+std::optional<datadog::FirstPartyHosts> ParseFirstPartyHosts(const CommandInput& args) {
+  std::vector<datadog::FirstPartyHost> hosts;
+  hosts.reserve(args.n);
+
+  for (size_t i = 0; i < args.n; ++i) {
+    const auto entry = args[i];
+    const size_t delimiter = entry.find('=');
+    const auto host = entry.substr(0, delimiter);
+    if (host.empty()) {
+      return std::nullopt;
+    }
+
+    auto types = datadog::TracingHeaderTypes::Default;
+    if (delimiter != std::string_view::npos) {
+      const auto parsed_types = ParseTracingHeaderTypes(entry.substr(delimiter + 1));
+      if (!parsed_types) {
+        // If we have the `=` delimiter but no valid types after it, we consider
+        // malformed
+        return std::nullopt;
+      }
+      types = *parsed_types;
+    }
+    hosts.push_back({std::string(host), types});
+  }
+  return datadog::FirstPartyHosts(hosts);
 }
