@@ -287,6 +287,18 @@ class GnArgs:
         else:
             raise ValueError(f"Unsupported CMAKE_BUILD_TYPE: '{cmake_build_type}'")
 
+        # Crashpad's GN build compiles with debug info in all configurations on Windows,
+        # but only in debug builds elsewhere: also compile with debug info for
+        # RelWithDebInfo, so that the SDK's install can ship the handler's debug info
+        # (see cmake/debug-info.cmake)
+        if cmake_build_type == 'RelWithDebInfo' and sys.platform != 'win32':
+            args.extra_cflags.add('-g')
+
+        # On Linux, embed a build ID in each binary, so that debug info split from the
+        # handler can be matched to it reliably (as for the SDK; see cmake/compile.cmake)
+        if sys.platform.startswith('linux'):
+            args.extra_ldflags.add('-Wl,--build-id')
+
         # target_cpu: Default to the host arch; callers that build for other
         # architectures (see resolve_target_cpus) override this per build
         args.target_cpu = _gn_default_target_cpu()

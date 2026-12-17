@@ -42,6 +42,16 @@ REQUIRED_FILES: dict[tuple[str, str], list[str]] = {
     ],
 }
 
+# The SDK library in each package, from REQUIRED_FILES
+SDK_LIBRARY_FILES: dict[tuple[str, str], str] = {
+    ("linux", "shared"): "lib/libddsdkcpp.so",
+    ("linux", "static"): "lib/libddsdkcpp.a",
+    ("macos", "shared"): "lib/libddsdkcpp.dylib",
+    ("macos", "static"): "lib/libddsdkcpp.a",
+    ("windows", "shared"): "bin/ddsdkcpp.dll",
+    ("windows", "static"): "lib/ddsdkcpp.lib",
+}
+
 # Files that a package must not contain: on Windows, a shared build's import library has
 # the same name as a static library, so a static package is distinguished by the absence
 # of a DLL
@@ -58,12 +68,48 @@ COMMON_REQUIRED_FILES = [
     "NOTICE",
 ]
 
+# Files that a package built with Crashpad must contain, keyed by platform: the handler
+# executable, accompanied by separate debug info, and the CMake config that defines its
+# imported target (see cmake/crashpad.cmake)
+CRASHPAD_REQUIRED_FILES: dict[str, list[str]] = {
+    "linux": [
+        "bin/crashpad_handler",
+        "bin/crashpad_handler.debug",
+    ],
+    "macos": [
+        "bin/crashpad_handler",
+        "bin/crashpad_handler.dSYM/Contents/Resources/DWARF/crashpad_handler",
+    ],
+    "windows": [
+        "bin/crashpad_handler.exe",
+        "bin/crashpad_handler.pdb",
+    ],
+}
+CRASHPAD_COMMON_REQUIRED_FILES = [
+    "lib/cmake/Crashpad/CrashpadConfig.cmake",
+]
+
+# Crashpad's static libraries, which a package must not contain: a shared library links
+# them in, and a static library has them merged into it
+CRASHPAD_LIBRARY_NAMES = ["client", "common", "util", "mig_output", "base"]
+
+# A symbol that the Crashpad client defines, and that the SDK library must therefore
+# contain when built with Crashpad: crashpad::CrashpadClient::StartHandler, mangled for
+# the Itanium C++ ABI (on macOS, with a leading underscore). On Windows, we check for an
+# archive member instead, since the MSVC toolchain has no nm.
+CRASHPAD_CLIENT_SYMBOL = "_ZN8crashpad14CrashpadClient12StartHandler"
+CRASHPAD_CLIENT_MEMBER_WIN = "crashpad_client_win.obj"
+
 # Third-party license texts are installed to licenses/
 LICENSES_DIR = "licenses/"
 
 # CMake project that links a packaged static library into a shared library, so that the
 # result can be inspected for unresolved symbols and required symbol versions
 LINK_TEST_DIR = Path(__file__).parent / "link-test"
+
+# CMake project that builds an executable against a package with find_package(Datadog)
+# and datadog_enable(), as we document for consumers
+CONSUMER_TEST_DIR = Path(__file__).parent / "consumer-test"
 
 # libstdc++ defines its C++11-conforming std::string, std::list, etc. in the inline
 # namespace std::__cxx11, which mangles as 'St7__cxx11' or 'NSt7__cxx11'. libc++ uses
@@ -105,9 +151,7 @@ def expected_license_files(platform: str, cache: dict[str, str]) -> set[str]:
     names = {"date"}
     if platform == "windows":
         names.add("unicode-cldr")
-    # DD_CRASH_MODE has no effect when the Crash Reporting feature is left out
-    if (parse_cmake_bool(cache.get("DD_FEATURE_CRASH_REPORTING", "ON"))
-            and cache.get("DD_CRASH_MODE") == "crashpad"):
+    if built_with_crashpad(cache):
         names |= {"crashpad", "mini_chromium"}
         if platform == "linux":
             names.add("lss")
@@ -127,6 +171,20 @@ def expected_license_files(platform: str, cache: dict[str, str]) -> set[str]:
             and not parse_cmake_bool(cache["DD_HTTP_USE_SYSTEM_LIBCURL"])):
         names.add("curl")
     return {f"{LICENSES_DIR}{name}.txt" for name in names}
+
+
+def built_with_crashpad(cache: dict[str, str]) -> bool:
+    """Returns whether a build includes the Crashpad crash handler."""
+    # DD_CRASH_MODE has no effect when the Crash Reporting feature is left out
+    return (parse_cmake_bool(cache.get("DD_FEATURE_CRASH_REPORTING", "ON"))
+            and cache.get("DD_CRASH_MODE") == "crashpad")
+
+
+def crashpad_library_files(platform: str) -> list[str]:
+    """Returns the paths at which Crashpad's static libraries would be installed."""
+    if platform == "windows":
+        return [f"lib/{name}.lib" for name in CRASHPAD_LIBRARY_NAMES]
+    return [f"lib/lib{name}.a" for name in CRASHPAD_LIBRARY_NAMES]
 
 
 def parse_version(value: str) -> tuple[int, ...]:
@@ -251,6 +309,109 @@ def check_static_library_linkage(cache: dict[str, str], archive_path: Path, pref
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
+def check_crashpad_symbols(cache: dict[str, str], platform: str, linkage: str,
+                           library: Path) -> list[str]:
+    """
+    Verifies how the SDK library in an extracted package incorporates the Crashpad
+    client: a static library must contain it (in every architecture, for a universal
+    macOS library), and a shared library must not export any of its symbols. Returns a
+    list of errors.
+    """
+    errors: list[str] = []
+    if platform == "windows":
+        # A DLL exports only the SDK's API, which is declared with __declspec(dllexport),
+        # so only the static library needs checking
+        if linkage == "static":
+            members = run([require_tool(cache, "CMAKE_AR"), "/NOLOGO", "/LIST",
+                           str(library)]).split()
+            if not any(m.endswith(CRASHPAD_CLIENT_MEMBER_WIN) for m in members):
+                errors.append(f"{library.name} has no {CRASHPAD_CLIENT_MEMBER_WIN} "
+                              f"member; Crashpad's libraries were not merged into it")
+        return errors
+
+    nm = require_tool(cache, "CMAKE_NM")
+    if linkage == "static":
+        # nm prints the symbols of every architecture in a universal library, so check
+        # each architecture separately
+        archs = [a for a in cache.get("CMAKE_OSX_ARCHITECTURES", "").split(";") if a]
+        arch_args = [["-arch", a] for a in archs] if platform == "macos" else []
+        for args in arch_args or [[]]:
+            symbols = run([nm, *args, "--defined-only", str(library)])
+            if CRASHPAD_CLIENT_SYMBOL not in symbols:
+                label = f" ({args[1]})" if args else ""
+                errors.append(f"{library.name}{label} does not define "
+                              f"{CRASHPAD_CLIENT_SYMBOL}; Crashpad's libraries were not "
+                              f"merged into it")
+    else:
+        # List the symbols that the library exports: the dynamic symbol table on Linux,
+        # and external symbols on macOS
+        export_args = ["-D"] if platform == "linux" else ["-g"]
+        exported = run([nm, *export_args, "--defined-only", str(library)])
+        crashpad_symbols = sorted({line.split()[-1] for line in exported.splitlines()
+                                   if "8crashpad" in line})
+        if crashpad_symbols:
+            errors.append(f"{library.name} exports {len(crashpad_symbols)} Crashpad "
+                          f"symbols, e.g. {crashpad_symbols[0]}")
+    return errors
+
+
+def run_consumer_test(cache: dict[str, str], platform: str, linkage: str,
+                      package_dir: Path, work_dir: Path) -> list[str]:
+    """
+    Builds the CMake project in CONSUMER_TEST_DIR against an extracted package, using
+    the same generator and toolchain file as the package build; the build fails (and we
+    exit) if the package's CMake config can't resolve the SDK's link dependencies. Then
+    verifies that datadog_enable() deployed crashpad_handler alongside the executable if
+    and only if the SDK was built with Crashpad, and runs the executable to verify which
+    crash handlers are compiled in. Returns a list of errors.
+    """
+    build_dir = work_dir / "consumer-test-build"
+    configure_args = [
+        "cmake", "-S", str(CONSUMER_TEST_DIR), "-B", str(build_dir),
+        "-G", cache["CMAKE_GENERATOR"],
+        "-DCMAKE_BUILD_TYPE=Release",
+        f"-DDatadog_DIR={package_dir / 'lib' / 'cmake' / 'Datadog'}",
+    ]
+    toolchain_file = (cache.get("CMAKE_TOOLCHAIN_FILE")
+                      or os.environ.get("CMAKE_TOOLCHAIN_FILE"))
+    if toolchain_file:
+        configure_args.append(f"-DCMAKE_TOOLCHAIN_FILE={toolchain_file}")
+    if cache.get("CMAKE_GENERATOR_PLATFORM"):
+        configure_args += ["-A", cache["CMAKE_GENERATOR_PLATFORM"]]
+    run(configure_args)
+    run(["cmake", "--build", str(build_dir), "--config", "Release"])
+
+    # Multi-config generators (e.g. Visual Studio) write the executable to a
+    # per-configuration subdirectory
+    exe_name = "consumer_test.exe" if platform == "windows" else "consumer_test"
+    exe_path = next(build_dir.rglob(exe_name), None)
+    if exe_path is None:
+        sys.exit(f"ERROR: {exe_name} not found in {build_dir}")
+
+    errors: list[str] = []
+    expect_crashpad = built_with_crashpad(cache)
+    handler_name = "crashpad_handler.exe" if platform == "windows" else "crashpad_handler"
+    has_handler = (exe_path.parent / handler_name).is_file()
+    if has_handler != expect_crashpad:
+        errors.append(f"datadog_enable() {'did not deploy' if expect_crashpad else 'deployed'} "
+                      f"{handler_name} alongside the executable")
+
+    # On Windows, a shared build's DLL is found via PATH, since datadog_enable() doesn't
+    # deploy it
+    env = dict(os.environ)
+    if platform == "windows" and linkage == "shared":
+        env["PATH"] = f"{package_dir / 'bin'}{os.pathsep}{env.get('PATH', '')}"
+    output = run([str(exe_path)], env=env).strip()
+    expect_inprocess = (parse_cmake_bool(cache.get("DD_FEATURE_CRASH_REPORTING", "ON"))
+                        and cache.get("DD_CRASH_MODE", "inprocess") != "noop")
+    expected_output = f"inprocess={int(expect_inprocess)} crashpad={int(expect_crashpad)}"
+    print(f"- Consumer executable reports: {output}")
+    if output != expected_output:
+        errors.append(f"consumer executable reported '{output}', expected "
+                      f"'{expected_output}'")
+    return errors
+
+
 def list_archive(archive_path: Path) -> list[str]:
     """Returns the paths of all files (not directories) in a .zip archive."""
     with zipfile.ZipFile(archive_path) as archive:
@@ -260,9 +421,11 @@ def list_archive(archive_path: Path) -> list[str]:
 def main():
     parser = argparse.ArgumentParser(description=(
         "Verifies that the package produced by building the 'package' target is labeled "
-        "with the expected linkage and contains the expected library, debug-info, and "
-        "license files, and optionally checks a Linux static library's C++ standard "
-        "library and glibc dependencies"
+        "with the expected linkage; contains the expected library, debug-info, and "
+        "license files (and, if built with Crashpad, crashpad_handler, with Crashpad's "
+        "libraries built into the SDK library); and can be consumed with "
+        "find_package(Datadog). Optionally checks a Linux static library's C++ standard "
+        "library and glibc dependencies."
     ))
     parser.add_argument("build_dir", type=Path,
                         help="Build directory containing artifact_name.txt and the archive")
@@ -317,12 +480,16 @@ def main():
     print(f"Checking {archive_path.name} ({len(files)} files):")
     errors: list[str] = []
     required_files = COMMON_REQUIRED_FILES + REQUIRED_FILES[(platform, linkage)]
+    forbidden_files = FORBIDDEN_FILES.get((platform, linkage), [])
+    if built_with_crashpad(cache):
+        required_files += CRASHPAD_COMMON_REQUIRED_FILES + CRASHPAD_REQUIRED_FILES[platform]
+        forbidden_files += crashpad_library_files(platform)
     for path in required_files + sorted(license_files):
         if path in files:
             print(f"- OK: {path}")
         else:
             errors.append(f"missing required file: {path}")
-    for path in FORBIDDEN_FILES.get((platform, linkage), []):
+    for path in forbidden_files:
         if path in files:
             errors.append(f"contains unexpected file: {path}")
     for path in sorted(files):
@@ -333,6 +500,40 @@ def main():
             print(f"ERROR: {archive_path.name} {error}", file=sys.stderr)
         sys.exit(1)
     print("Package contents OK.")
+
+    # Verify that the Crashpad client is built into the SDK library, and not exported
+    if built_with_crashpad(cache):
+        library = SDK_LIBRARY_FILES[(platform, linkage)]
+        print(f"Checking {library} for Crashpad symbols:")
+        work_dir = Path(tempfile.mkdtemp(prefix="check-package-"))
+        try:
+            with zipfile.ZipFile(archive_path) as archive:
+                archive.extract(prefix + library, work_dir)
+            errors = check_crashpad_symbols(cache, platform, linkage,
+                                            work_dir / prefix / library)
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
+        if errors:
+            for error in errors:
+                print(f"ERROR: {archive_path.name} {error}", file=sys.stderr)
+            sys.exit(1)
+        print("Crashpad symbols OK.")
+
+    # Build and run an executable against the package as a consumer would
+    print("Building an executable against the package with find_package(Datadog):")
+    work_dir = Path(tempfile.mkdtemp(prefix="check-package-"))
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            archive.extractall(work_dir)
+        errors = run_consumer_test(cache, platform, linkage,
+                                   work_dir / prefix.rstrip("/"), work_dir)
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+    if errors:
+        for error in errors:
+            print(f"ERROR: {archive_path.name} {error}", file=sys.stderr)
+        sys.exit(1)
+    print("Consumer build OK.")
 
     # Verify the library's C++ standard library and glibc dependencies, if requested
     if check_linkage:
