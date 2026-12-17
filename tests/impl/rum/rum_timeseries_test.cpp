@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <optional>
 
 #include "datadog/rum.hpp"
@@ -18,9 +19,12 @@
 #include "datadog/impl/rum/timeseries/collector.hpp"
 #include "datadog/impl/rum/timeseries/configuration.hpp"
 
+#include "impl/rum/timeseries/fakes.hpp"
 #include "mock/clock.hpp"
 #include "support/context.hpp"
+#include "support/core.hpp"
 #include "support/feature.hpp"
+#include "support/json_validation.hpp"
 #include "support/rum_test_access.hpp"
 
 using namespace datadog;
@@ -267,5 +271,64 @@ TEST_CASE("Rum timeseries SDK lifecycle", "[unit][rum][timeseries]") {
 
     REQUIRE(f.Collector() != nullptr);
     CHECK_FALSE(TimeseriesCollectorTestAccess::IsCollecting(*f.Collector()));
+  }
+}
+
+TEST_CASE("Rum timeseries flush on SDK stop", "[unit][rum][timeseries]") {
+  SECTION("M write the partial batch with its session W the core stops") {
+    // Given a running core with RUM collecting memory in the foreground, sampled often
+    // enough that a point is buffered quickly, into a buffer that never fills
+    auto test = CoreTestHarness::Init();
+    test.clock.FreezeAtMilliseconds(1700000000000);
+    auto rum = std::make_shared<impl::Rum>(
+        RumConfig(APPLICATION_ID)
+            .SetTimeseriesConfiguration(
+                TimeseriesConfiguration(true).SetTypes({TimeseriesType::Memory})
+            ),
+        test.clock
+    );
+    InternalTimeseriesConfiguration internal_config;
+    internal_config.buffer_size = 1000000;
+    internal_config.sampling_interval = 1ms;
+    RumTestAccess::SetTimeseriesInternals(
+        *rum,
+        internal_config,
+        std::make_unique<FixedCpu>(),
+        std::make_unique<FixedMemory>()
+    );
+    REQUIRE(test.core.RegisterFeature(rum));
+    REQUIRE(test.core.Start());
+
+    // And a point buffered for the first session, which starts on the context thread
+    UUID session_id = UUID::Zero;
+    REQUIRE(timeseries_test::WaitFor([&] {
+      const auto collector = RumTestAccess::GetTimeseriesCollector(*rum);
+      session_id =
+          collector ? TimeseriesCollectorTestAccess::GetCollectedSessionId(*collector)
+                    : UUID::Zero;
+      return session_id != UUID::Zero;
+    }));
+    REQUIRE(timeseries_test::WaitFor([&] {
+      return RumTestAccess::IsTimeseriesCollected(*rum, session_id);
+    }));
+
+    // When the core stops
+    test.core.Stop();
+
+    // Then the buffered points are written before the context queue stops, and
+    // uploaded with the session they were collected for
+    const nlohmann::json events = MergeNdjson(test.client.requests);
+    size_t memory_events = 0;
+    for (const nlohmann::json& event : events) {
+      if (event.value("type", "") != "timeseries" ||
+          event["timeseries"].value("name", "") != "memory") {
+        continue;
+      }
+      memory_events++;
+      CHECK(event["session"]["id"] == session_id.ToString());
+      CHECK_FALSE(event["timeseries"]["data"]["timestamps"].empty());
+    }
+    CHECK(memory_events == 1);
+    CHECK(test.diagnostics.error.empty());
   }
 }

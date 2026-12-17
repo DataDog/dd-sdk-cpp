@@ -15,6 +15,7 @@
 #include "datadog/impl/rum/rum.hpp"
 #include "datadog/impl/rum/timeseries/collector.hpp"
 #include "datadog/impl/rum/timeseries/configuration.hpp"
+#include "datadog/impl/rum/timeseries/session_registry.hpp"
 
 /**
  * Gives tests access to the private members of datadog::impl::Rum, which declares it a
@@ -58,6 +59,17 @@ struct RumTestAccess {
   GetTimeseriesCollector(const datadog::impl::Rum& rum) {
     std::lock_guard lock(rum._timeseries_mutex);
     return rum._timeseries_collector;
+  }
+
+  /**
+   * Whether a timeseries data point was buffered for `session_id`; false if timeseries
+   * are disabled.
+   */
+  static bool IsTimeseriesCollected(
+      const datadog::impl::Rum& rum, const datadog::UUID& session_id
+  ) {
+    const auto& registry = rum._deps.collected_sessions_registry;
+    return registry && registry->IsTimeseriesCollected(session_id);
   }
 };
 
