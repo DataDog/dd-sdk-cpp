@@ -51,8 +51,11 @@ class FixedMemory final : public platform::IMemoryInfoProvider {
   }
 };
 
+const std::set<TimeseriesType> ALL_TYPES{TimeseriesType::Cpu, TimeseriesType::Memory};
+
 PipelineFactory MakeFactory(
-    TimeseriesConfig config,
+    std::set<TimeseriesType> types,
+    InternalTimeseriesConfiguration internal_config,
     DiagnosticMessageBuffer& diagnostics,
     RunOnContextThread run_on_context_thread = [](ContextThreadFunc) { return true; }
 ) {
@@ -60,7 +63,8 @@ PipelineFactory MakeFactory(
   static const SaturatedCpu cpu;
   static const FixedMemory memory;
   return PipelineFactory(
-      std::move(config),
+      std::move(types),
+      internal_config,
       clock,
       cpu,
       memory,
@@ -70,33 +74,26 @@ PipelineFactory MakeFactory(
   );
 }
 
-TimeseriesConfig OnlyTypes(std::set<TimeseriesType> types) {
-  TimeseriesConfig config;
-  config.types = std::move(types);
-  return config;
-}
 }  // namespace
 
 TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
   SECTION("M create a CPU and a memory pipeline W default config") {
     DiagnosticMessageBuffer diagnostics;
-    const PipelineFactory factory = MakeFactory(TimeseriesConfig{}, diagnostics);
+    const PipelineFactory factory = MakeFactory(ALL_TYPES, {}, diagnostics);
     CHECK(factory.Create(SessionState()).size() == 2);
     CHECK(diagnostics.TotalSize() == 0);
   }
 
   SECTION("M create nothing and log nothing W no types configured") {
     DiagnosticMessageBuffer diagnostics;
-    TimeseriesConfig config;
-    config.types.clear();
-    const PipelineFactory factory = MakeFactory(config, diagnostics);
+    const PipelineFactory factory = MakeFactory({}, {}, diagnostics);
     CHECK(factory.Create(SessionState()).empty());
     CHECK(diagnostics.TotalSize() == 0);
   }
 
   SECTION("M create nothing W session ID is zero") {
     DiagnosticMessageBuffer diagnostics;
-    const PipelineFactory factory = MakeFactory(TimeseriesConfig{}, diagnostics);
+    const PipelineFactory factory = MakeFactory(ALL_TYPES, {}, diagnostics);
 
     const TimeseriesBoundSession zero{
         SomeApplication(),
@@ -112,9 +109,10 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
 
   SECTION("M create a CPU pipeline W CPU is configured") {
     DiagnosticMessageBuffer diagnostics;
-    TimeseriesConfig config = OnlyTypes({TimeseriesType::Cpu});
-    config.sampling_interval = std::chrono::milliseconds(250);
-    const PipelineFactory factory = MakeFactory(config, diagnostics);
+    InternalTimeseriesConfiguration internal_config;
+    internal_config.sampling_interval = std::chrono::milliseconds(250);
+    const PipelineFactory factory =
+        MakeFactory({TimeseriesType::Cpu}, internal_config, diagnostics);
 
     const std::vector<std::shared_ptr<IPipeline>> pipelines =
         factory.Create(SessionState());
@@ -126,14 +124,18 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
 
   SECTION("M write a CPU event for the bound session W the CPU buffer fills up") {
     DiagnosticMessageBuffer diagnostics;
-    TimeseriesConfig config = OnlyTypes({TimeseriesType::Cpu});
-    config.buffer_size = 2;
+    InternalTimeseriesConfiguration internal_config;
+    internal_config.buffer_size = 2;
     std::vector<ContextThreadFunc> posted;
-    const PipelineFactory factory =
-        MakeFactory(config, diagnostics, [&posted](ContextThreadFunc func) {
+    const PipelineFactory factory = MakeFactory(
+        {TimeseriesType::Cpu},
+        internal_config,
+        diagnostics,
+        [&posted](ContextThreadFunc func) {
           posted.push_back(std::move(func));
           return true;
-        });
+        }
+    );
     const std::vector<std::shared_ptr<IPipeline>> pipelines =
         factory.Create(SessionState());
     REQUIRE(pipelines.size() == 1);
@@ -166,9 +168,10 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
 
   SECTION("M create a memory pipeline W memory is configured") {
     DiagnosticMessageBuffer diagnostics;
-    TimeseriesConfig config = OnlyTypes({TimeseriesType::Memory});
-    config.sampling_interval = std::chrono::milliseconds(250);
-    const PipelineFactory factory = MakeFactory(config, diagnostics);
+    InternalTimeseriesConfiguration internal_config;
+    internal_config.sampling_interval = std::chrono::milliseconds(250);
+    const PipelineFactory factory =
+        MakeFactory({TimeseriesType::Memory}, internal_config, diagnostics);
 
     const std::vector<std::shared_ptr<IPipeline>> pipelines =
         factory.Create(SessionState());
@@ -180,14 +183,18 @@ TEST_CASE("PipelineFactory", "[unit][rum][timeseries]") {
 
   SECTION("M write a memory event for the bound session W the memory buffer fills up") {
     DiagnosticMessageBuffer diagnostics;
-    TimeseriesConfig config = OnlyTypes({TimeseriesType::Memory});
-    config.buffer_size = 2;
+    InternalTimeseriesConfiguration internal_config;
+    internal_config.buffer_size = 2;
     std::vector<ContextThreadFunc> posted;
-    const PipelineFactory factory =
-        MakeFactory(config, diagnostics, [&posted](ContextThreadFunc func) {
+    const PipelineFactory factory = MakeFactory(
+        {TimeseriesType::Memory},
+        internal_config,
+        diagnostics,
+        [&posted](ContextThreadFunc func) {
           posted.push_back(std::move(func));
           return true;
-        });
+        }
+    );
     const std::vector<std::shared_ptr<IPipeline>> pipelines =
         factory.Create(SessionState());
     REQUIRE(pipelines.size() == 1);

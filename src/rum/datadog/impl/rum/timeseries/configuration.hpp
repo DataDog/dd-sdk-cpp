@@ -8,17 +8,11 @@
 
 #include <chrono>
 #include <cstddef>
-#include <set>
 
+#include "datadog/rum.hpp"
 #include "datadog/timestamp.hpp"
 
 namespace datadog::impl {
-
-/** Kinds of timeseries that can be collected. */
-enum class TimeseriesType {
-  Cpu,
-  Memory,
-};
 
 inline const char* TimeseriesType_ToString(TimeseriesType value) {
   switch (value) {
@@ -31,12 +25,10 @@ inline const char* TimeseriesType_ToString(TimeseriesType value) {
 }
 
 /**
- * Internal configuration of timeseries collection. Deliberately not part of the public
- * RumConfig.
+ * How timeseries are sampled. Internal: not part of the public TimeseriesConfiguration,
+ * which only selects the types; tests change these values to shorten their waits.
  */
-struct TimeseriesConfig final {
-  /** Which timeseries to collect; at most one pipeline is created per type. */
-  std::set<TimeseriesType> types{TimeseriesType::Cpu, TimeseriesType::Memory};
+struct InternalTimeseriesConfiguration final {
   /** Number of data points per timeseries event. */
   size_t buffer_size = 120;
   /** How often each timeseries is sampled. */

@@ -158,6 +158,7 @@ if(TARGET ddsdkcpp_rum)
         impl/rum/rum_context_test.cpp
         impl/rum/rum_messaging_test.cpp
         impl/rum/rum_test.cpp
+        impl/rum/rum_timeseries_test.cpp
     )
 endif()
 if(TARGET ddsdkcpp_crash_reporting)

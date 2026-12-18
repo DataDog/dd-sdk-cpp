@@ -72,6 +72,29 @@ void dd_rum_config_set_context_receiver_userdata(
   }
 }
 
+void dd_rum_timeseries_config_init(
+    dd_rum_timeseries_config_t* config, bool initial_is_foreground
+) {
+  if (config) {
+    config->types = static_cast<uint32_t>(
+        DD_RUM_TIMESERIES_TYPE_CPU | DD_RUM_TIMESERIES_TYPE_MEMORY
+    );
+    config->initial_is_foreground = initial_is_foreground;
+  }
+}
+
+void dd_rum_config_set_timeseries_config(
+    dd_rum_config_t* config, const dd_rum_timeseries_config_t* value
+) {
+  if (config && value) {
+    // An empty set of types disables timeseries collection
+    config->config.SetTimeseriesConfiguration(
+        datadog::TimeseriesConfiguration(value->initial_is_foreground)
+            .SetTypes(datadog::TimeseriesTypes_FromC(value->types))
+    );
+  }
+}
+
 dd_rum_t* dd_rum_init(dd_core_t* core, const dd_rum_config_t* config) {
   // Require a valid core: note that in the C API, where we tolerate null arguments to
   // all API functions, returning NULL is effectively returning a no-op implementation
@@ -564,6 +587,20 @@ void dd_rum_report_app_fully_displayed(dd_rum_t* rum) {
     return;
   }
   rum->impl->ReportAppFullyDisplayed();
+}
+
+void dd_rum_on_app_foreground(dd_rum_t* rum) {
+  if (!rum || !rum->impl) {
+    return;
+  }
+  rum->impl->OnEnterForeground();
+}
+
+void dd_rum_on_app_background(dd_rum_t* rum) {
+  if (!rum || !rum->impl) {
+    return;
+  }
+  rum->impl->OnEnterBackground();
 }
 
 void dd_rum_start_operation(
