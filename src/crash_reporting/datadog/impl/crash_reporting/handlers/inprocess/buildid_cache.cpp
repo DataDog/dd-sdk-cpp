@@ -20,9 +20,11 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #endif
 
 namespace datadog::impl {
@@ -452,7 +454,7 @@ void PopulateBuildIdCache() {
  *
  * This template helper is instantiated with `EhdrType` = Elf32_Ehdr or Elf64_Ehdr,
  * `PhdrType` = Elf32_Phdr or Elf64_Phdr, and `NhdrType` = Elf32_Nhdr or Elf64_Nhdr by
- * `extract_elf_build_id` after architecture detection, to handle both 32-bit and
+ * `ReadElfBuildId` after architecture detection, to handle both 32-bit and
  * 64-bit ELF files with the same logic.
  *
  * Returns true on success (build ID written to `out_buffer`), false if the file lacks
@@ -462,15 +464,34 @@ template <typename EhdrType, typename PhdrType, typename NhdrType>
 static bool extract_elf_build_id_from_headers(
     int fd, const EhdrType& ehdr, char* out_buffer, size_t buffer_size
 ) {
-  // Iterate through the program headers to find PT_NOTE segments, which may contain
-  // note entries including the GNU build ID
-  for (int i = 0; i < ehdr.e_phnum; ++i) {
-    // Seek to the position of this program header in the file before reading it. We
-    // perform an explicit seek before each read (rather than relying on sequential file
-    // position) to avoid lseek corruption issues in signal handlers where multiple
-    // threads may share the same file descriptor offset.
-    const off_t phdr_offset = ehdr.e_phoff + (i * sizeof(PhdrType));
-    if (lseek(fd, phdr_offset, SEEK_SET) != phdr_offset) {
+  constexpr uint64_t MAX_PROGRAM_HEADERS = 1024;
+  constexpr size_t PROGRAM_HEADER_SIZE = sizeof(PhdrType);
+  constexpr auto MAX_FILE_OFFSET =
+      static_cast<uint64_t>(std::numeric_limits<off_t>::max());
+  const uint64_t PROGRAM_HEADER_COUNT = ehdr.e_phnum;
+  const uint64_t PROGRAM_TABLE_START = ehdr.e_phoff;
+  const uint64_t TABLE_BYTES = PROGRAM_HEADER_COUNT * PROGRAM_HEADER_SIZE;
+  const uint64_t LAST_VALID_TABLE_START = MAX_FILE_OFFSET - TABLE_BYTES;
+
+  const bool WRONG_HEADER_SIZE = ehdr.e_phentsize != PROGRAM_HEADER_SIZE;
+  const bool INVALID_HEADER_COUNT =
+      PROGRAM_HEADER_COUNT == 0 || PROGRAM_HEADER_COUNT > MAX_PROGRAM_HEADERS;
+  const bool TABLE_OVERLAPS_HEADER = PROGRAM_TABLE_START < sizeof(EhdrType);
+  const bool TABLE_EXCEEDS_OFFSET_LIMIT = PROGRAM_TABLE_START > LAST_VALID_TABLE_START;
+
+  if (WRONG_HEADER_SIZE || INVALID_HEADER_COUNT || TABLE_OVERLAPS_HEADER ||
+      TABLE_EXCEEDS_OFFSET_LIMIT) {
+    // Invalid or excessive header table; stop before seeking through the file
+    return false;
+  }
+
+  // Iterate through program headers to find the metadata segments (PT_NOTE).
+  for (uint64_t header_index = 0; header_index < PROGRAM_HEADER_COUNT; ++header_index) {
+    // Reading a note changes the file position; seek back to each program header.
+    const uint64_t OFFSET_IN_TABLE = header_index * PROGRAM_HEADER_SIZE;
+    const uint64_t OFFSET_IN_FILE = PROGRAM_TABLE_START + OFFSET_IN_TABLE;
+    const auto HEADER_FILE_OFFSET = static_cast<off_t>(OFFSET_IN_FILE);
+    if (lseek(fd, HEADER_FILE_OFFSET, SEEK_SET) != HEADER_FILE_OFFSET) {
       // Seek failed; skip to next header
       continue;
     }
@@ -485,7 +506,9 @@ static bool extract_elf_build_id_from_headers(
     // One of these note entries may be the GNU build ID we're looking for.
     if (phdr.p_type == PT_NOTE) {
       // Seek to the file offset where this PT_NOTE segment begins
-      if (lseek(fd, phdr.p_offset, SEEK_SET) != static_cast<off_t>(phdr.p_offset)) {
+      if (phdr.p_offset > MAX_FILE_OFFSET ||
+          lseek(fd, static_cast<off_t>(phdr.p_offset), SEEK_SET) !=
+              static_cast<off_t>(phdr.p_offset)) {
         // Seek failed; skip to next segment
         continue;
       }
@@ -495,7 +518,7 @@ static bool extract_elf_build_id_from_headers(
       // build IDs are much smaller.
       char note_data[4096];
       const size_t note_segment_size =
-          (phdr.p_filesz < sizeof(note_data)) ? phdr.p_filesz : sizeof(note_data);
+          static_cast<size_t>(std::min<uint64_t>(phdr.p_filesz, sizeof(note_data)));
       if (read(fd, note_data, note_segment_size) !=
           static_cast<ssize_t>(note_segment_size)) {
         // Read failed; skip to next segment
@@ -511,50 +534,65 @@ static bool extract_elf_build_id_from_headers(
       //
       // We're looking for a note entry with n_type = NT_GNU_BUILD_ID (3), name =
       // "GNU\0", and descriptor containing the raw build ID bytes.
+      // Example: [header: 12B][GNU\0: 4B][Build ID: 20B]
+      // Offsets: header=0, name=12, Build ID=16, end=36.
       size_t offset = 0;
       while (offset + sizeof(NhdrType) <= note_segment_size) {
-        const auto* nhdr = reinterpret_cast<const NhdrType*>(note_data + offset);
+        // Copy the header: the byte buffer may not have the required alignment.
+        NhdrType nhdr{};
+        memcpy(&nhdr, note_data + offset, sizeof(nhdr));
         offset += sizeof(NhdrType);
 
         // Note names and descriptors must be aligned to 4-byte boundaries per the ELF
         // spec. Calculate the aligned sizes by rounding up to the next multiple of 4.
-        const size_t name_size_aligned = (nhdr->n_namesz + 3) & ~3;
-        const size_t desc_size_aligned = (nhdr->n_descsz + 3) & ~3;
+        // Widen the 32-bit lengths before rounding so malformed sizes cannot wrap.
+        const uint64_t name_size_aligned =
+            ((static_cast<uint64_t>(nhdr.n_namesz) + 3) / 4) * 4;
+        const uint64_t desc_size_aligned =
+            ((static_cast<uint64_t>(nhdr.n_descsz) + 3) / 4) * 4;
 
         // Validate that this note entry (header + aligned name + aligned desc) fits
         // within the buffer we read; if not, the note segment is malformed so abort
         // parsing
-        if (offset + name_size_aligned + desc_size_aligned > note_segment_size) {
+        if (name_size_aligned + desc_size_aligned > note_segment_size - offset) {
           break;
         }
 
         // Extract pointer to the note name string (should be "GNU" for GNU build ID
         // notes)
         const char* note_name = note_data + offset;
-        offset += name_size_aligned;
+        offset += static_cast<size_t>(name_size_aligned);
 
         // Extract pointer to the note descriptor (the actual build ID bytes)
         const uint8_t* note_desc = reinterpret_cast<const uint8_t*>(note_data + offset);
-        offset += desc_size_aligned;
+        offset += static_cast<size_t>(desc_size_aligned);
 
         // GNU build ID notes have type NT_GNU_BUILD_ID (3), name "GNU\0" (4 bytes
         // including null terminator), and descriptor containing the raw build ID bytes
         // (typically 20 bytes for SHA-1)
-        if (nhdr->n_type == NT_GNU_BUILD_ID && nhdr->n_namesz == 4 &&
-            memcmp(note_name, "GNU", 4) == 0) {
-          // Format the build ID as a lowercase hex string, with 2 hex characters per
-          // byte
-          size_t out_idx = 0;
-          for (size_t byte_idx = 0;
-               byte_idx < nhdr->n_descsz && out_idx <= buffer_size - 3;
-               ++byte_idx) {
-            // Ensure room for 2 hex chars + null terminator
-            snprintf(
-                out_buffer + out_idx, buffer_size - out_idx, "%02x", note_desc[byte_idx]
-            );
-            out_idx += 2;
+        const bool IS_GNU_BUILD_ID = nhdr.n_type == NT_GNU_BUILD_ID &&
+                                     nhdr.n_namesz == 4 &&
+                                     memcmp(note_name, "GNU", 4) == 0;
+
+        // Two hex characters per byte, plus the string terminator.
+        const uint64_t BUILD_ID_BYTES = nhdr.n_descsz;
+        const uint64_t REQUIRED_OUTPUT_BYTES = (BUILD_ID_BYTES * 2) + 1;
+        const bool HAS_BUILD_ID_BYTES = BUILD_ID_BYTES != 0;
+        const bool OUTPUT_FITS = REQUIRED_OUTPUT_BYTES <= buffer_size;
+
+        if (IS_GNU_BUILD_ID && HAS_BUILD_ID_BYTES && OUTPUT_FITS) {
+          // snprintf is not signal-safe; use a fixed alphabet instead.
+          constexpr char HEX_DIGITS[] = "0123456789abcdef";
+          size_t output_pos = 0;
+          for (size_t byte_idx = 0; byte_idx < BUILD_ID_BYTES; ++byte_idx) {
+            const uint8_t BYTE = note_desc[byte_idx];
+            // 0xab becomes 'a' (index 10), then 'b' (index 11).
+            const char FIRST_DIGIT = HEX_DIGITS[BYTE / 16];
+            const char SECOND_DIGIT = HEX_DIGITS[BYTE % 16];
+            out_buffer[output_pos++] = FIRST_DIGIT;
+            out_buffer[output_pos++] = SECOND_DIGIT;
           }
-          out_buffer[out_idx] = '\0';
+          out_buffer[output_pos] = '\0';
 
           return true;
         }
@@ -577,16 +615,12 @@ static bool extract_elf_build_id_from_headers(
  * Supports both 32-bit (Elf32_*) and 64-bit (Elf64_*) ELF files by detecting the ELF
  * class from e_ident[EI_CLASS].
  *
- * Returns true on success (build ID written to `out_buffer`), false on failure. This
- * function uses file I/O and is NOT async-signal-safe.
+ * Uses async-signal-safe file operations and hex conversion. On success, writes the
+ * complete build ID to `out_buffer` and returns true. On failure, returns false.
  */
-static bool extract_elf_build_id(
-    const char* module_path, char* out_buffer, size_t buffer_size
-) {
-  // Require a large enough output buffer to fit any ELF build ID: typical build IDs
-  // are 20 bytes (40 hex chars) plus null terminator
-  if (buffer_size < 41) {
-    // Insufficient buffer size; abort
+bool ReadElfBuildId(const char* module_path, char* out_buffer, size_t buffer_size) {
+  if (!module_path || !out_buffer || buffer_size < 3) {
+    // A path and room for one hex byte plus its terminator are required
     return false;
   }
 
@@ -618,7 +652,7 @@ static bool extract_elf_build_id(
   // build ID bytes
 
   // Open the ELF file for read
-  int fd = open(module_path, O_RDONLY);
+  int fd = open(module_path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
   if (fd < 0) {
     // Open failed; abort
     return false;
@@ -759,7 +793,7 @@ void PopulateBuildIdCache() {
           // Module not yet cached; attempt to extract the build ID from the ELF file on
           // disk
           char build_id[MAX_BUILD_ID_LENGTH];
-          if (extract_elf_build_id(pathname, build_id, sizeof(build_id))) {
+          if (ReadElfBuildId(pathname, build_id, sizeof(build_id))) {
             // Successfully extracted build ID: add this module to the cache, recording
             // its base address (where the first mapping starts) and build ID string
             const size_t entry_idx = g_module_build_id_cache.num_entries;

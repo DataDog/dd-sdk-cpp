@@ -196,6 +196,12 @@ if(TARGET ddsdkcpp_crash_reporting)
             impl/crash_reporting/view_event_fit_test.cpp
         )
     endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+       "datadog/impl/crash_reporting/handlers/inprocess/buildid_cache.cpp" IN_LIST _sdk_sources)
+        target_sources(tests PRIVATE
+            impl/crash_reporting/handlers/inprocess/buildid_cache_test.cpp
+        )
+    endif()
     unset(_sdk_sources)
 endif()
 
