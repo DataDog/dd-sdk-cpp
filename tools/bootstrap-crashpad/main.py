@@ -753,23 +753,35 @@ def _is_up_to_date(output_path: str, input_paths: List[str]) -> bool:
     return all(os.path.getmtime(x) <= output_mtime for x in input_paths)
 
 
-def merge_universal_artifacts(out_dir: str, cpu_out_dirs: List[str]):
+def _lipo_archs(path: str) -> Set[str]:
+    """Returns the architectures in a Mach-O binary or archive, e.g. {'arm64'}."""
+    return set(subprocess.check_output(['lipo', '-archs', path], text=True).split())
+
+
+def merge_universal_artifacts(out_dir: str, cpu_out_dirs: Dict[str, str]):
     """Merge each per-architecture artifact into a universal binary under `out_dir`.
 
-    An artifact is only rewritten when one of its inputs has changed, so that
-    rebuilding an unchanged Crashpad doesn't cause the SDK to be relinked.
+    `cpu_out_dirs` maps each GN target_cpu to its build directory. An artifact is only
+    rewritten when one of its inputs has changed, or when it doesn't contain exactly the
+    architectures being merged, so that rebuilding an unchanged Crashpad doesn't cause
+    the SDK to be relinked.
     """
+    gn_cpu_to_apple_arch = {cpu: arch for arch, cpu in __apple_arch_to_gn_cpu__.items()}
+    expected_archs = {gn_cpu_to_apple_arch[cpu] for cpu in cpu_out_dirs}
     for relpath in __apple_universal_artifacts__:
-        input_paths = [os.path.join(x, relpath) for x in cpu_out_dirs]
+        input_paths = [os.path.join(x, relpath) for x in cpu_out_dirs.values()]
         for input_path in input_paths:
             if not os.path.isfile(input_path):
                 raise RuntimeError(f'Expected Crashpad build artifact not found: {input_path}')
                 # Per-architecture build is incomplete; unable to merge
 
         # This script runs on every SDK build: rewriting an unchanged artifact would
-        # update its mtime and cause CMake to relink the SDK
+        # update its mtime and cause CMake to relink the SDK. A single-architecture
+        # build in the same directory writes thin artifacts to these paths, which can be
+        # newer than the per-architecture inputs, so also check the architectures.
         output_path = os.path.join(out_dir, relpath)
-        if _is_up_to_date(output_path, input_paths):
+        if (_is_up_to_date(output_path, input_paths)
+                and _lipo_archs(output_path) == expected_archs):
             continue
 
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
@@ -797,7 +809,7 @@ def build_crashpad_for_cpus(out_dir: str, gn_args: GnArgs, target_cpus: List[str
         build_crashpad(cpu_out_dir, replace(gn_args, target_cpu=target_cpu),
                        num_parallel_jobs, source_root)
         cpu_out_dirs[target_cpu] = cpu_out_dir
-    merge_universal_artifacts(out_dir, list(cpu_out_dirs.values()))
+    merge_universal_artifacts(out_dir, cpu_out_dirs)
     return cpu_out_dirs
 
 
