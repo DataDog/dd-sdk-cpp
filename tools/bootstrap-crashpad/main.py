@@ -82,6 +82,7 @@ import platform
 import pathlib
 import subprocess
 import argparse
+import shlex
 import tempfile
 from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Set
@@ -276,6 +277,9 @@ class GnArgs:
     extra_cflags_objcc: Set[str] = field(default_factory=set)
     extra_ldflags: Set[str] = field(default_factory=set)
     extra_arflags: Set[str] = field(default_factory=set)
+    clang_path: str = ''
+    target_sysroot: str = ''
+    crashpad_zlib_source: str = ''
     dd_sdk_cpp_sources_file: str = ""
 
     def __str__(self) -> str:
@@ -294,6 +298,12 @@ class GnArgs:
             f'extra_ldflags={json.dumps(" ".join(sorted(self.extra_ldflags)))}',
             f'extra_arflags={json.dumps(" ".join(sorted(self.extra_arflags)))}',
         ]
+        if self.clang_path:
+            args += [f'clang_path={json.dumps(self.clang_path)}']
+        if self.target_sysroot:
+            args += [f'target_sysroot={json.dumps(self.target_sysroot)}']
+        if self.crashpad_zlib_source:
+            args += [f'crashpad_zlib_source={json.dumps(self.crashpad_zlib_source)}']
         if self.dd_sdk_cpp_sources_file:
             args += [f'dd_sdk_cpp_sources_file={json.dumps(self.dd_sdk_cpp_sources_file)}']
         return ' '.join(args)
@@ -388,6 +398,19 @@ class GnArgs:
                 continue
             args.extra_ldflags.update(_translate_cmake_link_option(opt))
 
+        # On Linux, a CMake toolchain that sets CMAKE_SYSROOT (such as
+        # ci/linux/unreal-toolchain.cmake) builds against a sysroot, often with its own
+        # compiler and C++ standard library. Build Crashpad the same way, so that its
+        # libraries are compatible with the SDK's and the handler runs on the systems
+        # that the sysroot targets.
+        cmake_sysroot = vars.get('CMAKE_SYSROOT', '')
+        if sys.platform.startswith('linux') and cmake_sysroot:
+            _apply_cmake_sysroot_toolchain(args, vars)
+
+        # crashpad_zlib_source: "embedded" builds Crashpad's own copy of zlib, for a
+        # sysroot that has none; if empty, Crashpad uses its default for the platform
+        args.crashpad_zlib_source = vars.get('CRASHPAD_ZLIB_SOURCE', '')
+
         # On Windows, require a non-empty MSVC_RUNTIME_LIBRARY and ensure that we're
         # building crashpad with the appropriate CRT binary. CMake may pass an empty value
         # if CMAKE_MSVC_RUNTIME_LIBRARY is a generator expression that evaluates to an
@@ -442,6 +465,62 @@ class GnArgs:
             args.dd_sdk_cpp_sources_file = dd_sdk_cpp_sources_file
 
         return args
+
+
+def _split_cmake_flags(var_name: str, value: str) -> List[str]:
+    """Split a CMake flags string, e.g. CMAKE_CXX_FLAGS, into individual flags."""
+    flags = shlex.split(value)
+    for flag in flags:
+        _reject_unsupported_cmake_option(flag, var_name)
+    return flags
+
+
+def _apply_cmake_sysroot_toolchain(args: GnArgs, vars: Dict[str, str]) -> None:
+    """Configure `args` to build with a CMake toolchain that targets a sysroot.
+
+    Crashpad's GN build on Linux runs `<clang_path>/bin/clang`, `clang++`, and
+    `llvm-ar`, and compiles with `--sysroot=<target_sysroot>`. We point these at the
+    toolchain's compiler and sysroot, and carry over the flags that select its target
+    and C++ standard library: e.g. for Unreal Engine's toolchain, `-stdlib=libc++` to
+    compile, and when linking the handler, `-nostdlib++` followed by the paths to
+    libc++.a and libc++abi.a.
+    """
+    cmake_sysroot = vars['CMAKE_SYSROOT']
+    if not os.path.isdir(cmake_sysroot):
+        raise ValueError(f"CMAKE_SYSROOT is not a directory: '{cmake_sysroot}'")
+    args.target_sysroot = cmake_sysroot
+
+    # The GN build requires a clang toolchain laid out as <clang_path>/bin/clang etc.
+    cmake_cxx_compiler = vars.get('CMAKE_CXX_COMPILER', '')
+    clang_path = os.path.dirname(os.path.dirname(cmake_cxx_compiler))
+    for tool in ('clang', 'clang++', 'llvm-ar'):
+        if not os.path.isfile(os.path.join(clang_path, 'bin', tool)):
+            raise ValueError(
+                f"Crashpad builds with a sysroot require a clang toolchain that "
+                f"contains bin/{tool}, alongside CMAKE_CXX_COMPILER "
+                f"('{cmake_cxx_compiler}')")
+    args.clang_path = clang_path
+
+    # Compile and link for the same target as the CMake build
+    target = vars.get('CMAKE_CXX_COMPILER_TARGET', '')
+    if target:
+        args.extra_cflags.add(f'--target={target}')
+        args.extra_ldflags.add(f'--target={target}')
+
+    # Carry over the toolchain's C++ flags, except warning and sanitizer flags, for the
+    # same reasons as DD_COMPILE_OPTIONS
+    for flag in _split_cmake_flags('CMAKE_CXX_FLAGS', vars.get('CMAKE_CXX_FLAGS', '')):
+        if flag.startswith(('-W', '-fsanitize', '-fno-sanitize')):
+            continue
+        args.extra_cflags_cc.add(flag)
+
+    # Carry over the flags and libraries used to link executables. GN passes
+    # extra_ldflags before the objects being linked, and as a set they aren't kept in
+    # order: this works for the libraries in CMAKE_CXX_STANDARD_LIBRARIES with lld,
+    # which resolves symbols from an archive regardless of its position on the command
+    # line, but GNU ld would not pull in their members.
+    for var_name in ('CMAKE_EXE_LINKER_FLAGS', 'CMAKE_CXX_STANDARD_LIBRARIES'):
+        args.extra_ldflags.update(_split_cmake_flags(var_name, vars.get(var_name, '')))
 
 
 def _depot_tools_env() -> Dict[str, str]:

@@ -1548,3 +1548,33 @@ index c77c0d39..2d20cf16 100644
        }
        if (main_executable_count > 0) {
          LOG(WARNING) << base::StringPrintf(
+diff --git a/third_party/zlib/BUILD.gn b/third_party/zlib/BUILD.gn
+index 9c243979..00d42426 100644
+--- a/third_party/zlib/BUILD.gn
++++ b/third_party/zlib/BUILD.gn
+@@ -14,7 +14,24 @@
+ 
+ import("../../build/crashpad_buildconfig.gni")
+ 
+-if (crashpad_is_in_chromium || crashpad_is_in_fuchsia || crashpad_is_in_dart) {
++declare_args() {
++  # Where zlib comes from: "system" links the system's libz, and "embedded"
++  # builds the copy in third_party/zlib/zlib, whose symbols are renamed with a
++  # Cr_z_ prefix. If empty, the default for the build environment is used (see
++  # below). On Linux, embedded zlib lets a standalone build target a sysroot
++  # that has no zlib, and keeps its zlib symbols from clashing with another copy
++  # of zlib. Embedded zlib doesn't build for macOS.
++  crashpad_zlib_source = ""
++}
++
++if (crashpad_zlib_source != "") {
++  assert(crashpad_zlib_source == "system" || crashpad_zlib_source == "embedded",
++         "crashpad_zlib_source must be \"system\" or \"embedded\"")
++  assert(crashpad_is_standalone,
++         "crashpad_zlib_source is only supported in standalone builds")
++  zlib_source = crashpad_zlib_source
++} else if (crashpad_is_in_chromium || crashpad_is_in_fuchsia ||
++           crashpad_is_in_dart) {
+   zlib_source = "external"
+ } else if (!crashpad_is_win && !crashpad_is_fuchsia) {
+   zlib_source = "system"
