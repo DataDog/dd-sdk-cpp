@@ -304,12 +304,13 @@ void Core::SetUserInfo(
       extra.GetType() == ValueType::Object ? extra : Attribute::Object(0)
   };
 
-  _network_adapter_state->SetUserId(id);
-
-  // Enqueue a context-thread callback that will write our UserInfo value into the
-  // CoreContext, moving the value in the process
-  UpdateContext([user_info = std::move(user_info)](CoreContext& ctx) mutable {
-    ctx.user_info = std::move(user_info);
+  // Updates the network adapter state synchronously, and enqueues a context-thread
+  // callback that will write our UserInfo value into the CoreContext, moving the value
+  // in the process
+  _network_adapter_state->SetUserId(id, [this, &user_info]() {
+    UpdateContext([user_info = std::move(user_info)](CoreContext& ctx) mutable {
+      ctx.user_info = std::move(user_info);
+    });
   });
 }
 
@@ -330,26 +331,31 @@ void Core::AddUserExtraInfo(const Attribute& extra) {
 }
 
 void Core::ClearUserInfo() {
-  _network_adapter_state->SetUserId("");
-
-  // Enqueue a context-thread callback that will reset CoreContext::user_info to its
-  // initial set of empty values
-  UpdateContext([](CoreContext& ctx) { ctx.user_info = UserInfo{}; });
+  // Updates the network adapter state synchronously, and enqueues a context-thread
+  // callback that will reset CoreContext::user_info to its initial set of empty values
+  _network_adapter_state->SetUserId("", [this]() {
+    UpdateContext([](CoreContext& ctx) { ctx.user_info = UserInfo{}; });
+  });
 }
 
 void Core::SetAccountInfo(
     std::string_view id, std::string_view name, const Attribute& extra
 ) {
+  // Construct an AccountInfo value to hold copies of all the application-provided
+  // values, preemptively rejecting any non-object value supplied as extra attributes
   AccountInfo account_info{
       std::string{id},
       std::string{name},
       extra.GetType() == ValueType::Object ? extra : Attribute::Object(0)
   };
 
-  _network_adapter_state->SetAccountId(id);
-
-  UpdateContext([account_info = std::move(account_info)](CoreContext& ctx) mutable {
-    ctx.account_info = std::move(account_info);
+  // Updates the network adapter state synchronously, and enqueues a context-thread
+  // callback that will write our AccountInfo value into the CoreContext, moving the
+  // value in the process
+  _network_adapter_state->SetAccountId(id, [this, &account_info]() {
+    UpdateContext([account_info = std::move(account_info)](CoreContext& ctx) mutable {
+      ctx.account_info = std::move(account_info);
+    });
   });
 }
 
@@ -365,8 +371,12 @@ void Core::AddAccountExtraInfo(const Attribute& extra) {
 }
 
 void Core::ClearAccountInfo() {
-  _network_adapter_state->SetAccountId("");
-  UpdateContext([](CoreContext& ctx) { ctx.account_info = AccountInfo{}; });
+  // Updates the network adapter state synchronously, and enqueues a context-thread
+  // callback that will reset CoreContext::account_info to its initial set of empty
+  // values
+  _network_adapter_state->SetAccountId("", [this]() {
+    UpdateContext([](CoreContext& ctx) { ctx.account_info = AccountInfo{}; });
+  });
 }
 
 bool Core::Init() {

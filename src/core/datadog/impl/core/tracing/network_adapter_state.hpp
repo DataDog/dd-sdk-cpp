@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -68,8 +69,27 @@ class NetworkAdapterState : public SamplingDecisionProvider {
   void SetIsRunning(bool is_running);
   void SetRumEnabled(bool rum_enabled) override;
   void SetTrackingConsent(TrackingConsent tracking_consent);
-  void SetUserId(std::string_view user_id);
-  void SetAccountId(std::string_view account_id);
+
+  /**
+   * Sets the user ID to `user_id` and runs `callback` synchronously under the same
+   * lock.
+   *
+   * Use the callback to trigger a context update. This guarantees that, in a situation
+   * with concurrent calls, the order of synchronous updates in this
+   * `NetworkAdapterState` and asynchronous context update is the same, and both will
+   * eventually end up with the same value.
+   */
+  void SetUserId(std::string_view user_id, const std::function<void()>& callback);
+  /**
+   * Sets the account ID to `account_id` and runs `callback` synchronously under the
+   * same lock.
+   *
+   * Use the callback to trigger a context update. This guarantees that, in a situation
+   * with concurrent calls, the order of synchronous updates in this
+   * `NetworkAdapterState` and asynchronous context update is the same, and both will
+   * eventually end up with the same value.
+   */
+  void SetAccountId(std::string_view account_id, const std::function<void()>& callback);
 
   void SetSessionSnapshot(
       const UUID& session_id, const DeterministicSampler& sampler
