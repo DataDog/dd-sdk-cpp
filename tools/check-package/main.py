@@ -356,22 +356,33 @@ def check_crashpad_symbols(cache: dict[str, str], platform: str, linkage: str,
 
 
 def run_consumer_test(cache: dict[str, str], platform: str, linkage: str,
-                      package_dir: Path, work_dir: Path) -> list[str]:
+                      build_config: str, package_dir: Path, work_dir: Path) -> list[str]:
     """
     Builds the CMake project in CONSUMER_TEST_DIR against an extracted package, using
-    the same generator and toolchain file as the package build; the build fails (and we
-    exit) if the package's CMake config can't resolve the SDK's link dependencies. Then
-    verifies that datadog_enable() deployed crashpad_handler alongside the executable if
-    and only if the SDK was built with Crashpad, and runs the executable to verify which
-    crash handlers are compiled in. Returns a list of errors.
+    the same generator, toolchain file, build configuration, and MSVC runtime library as
+    the package build; the build fails (and we exit) if the package's CMake config can't
+    resolve the SDK's link dependencies. Then verifies that datadog_enable() deployed
+    crashpad_handler alongside the executable if and only if the SDK was built with
+    Crashpad, and runs the executable to verify which crash handlers are compiled in.
+    Returns a list of errors.
     """
     build_dir = work_dir / "consumer-test-build"
+    has_crash_reporting = parse_cmake_bool(cache.get("DD_FEATURE_CRASH_REPORTING", "ON"))
     configure_args = [
         "cmake", "-S", str(CONSUMER_TEST_DIR), "-B", str(build_dir),
         "-G", cache["CMAKE_GENERATOR"],
-        "-DCMAKE_BUILD_TYPE=Release",
+        f"-DCMAKE_BUILD_TYPE={build_config}",
         f"-DDatadog_DIR={package_dir / 'lib' / 'cmake' / 'Datadog'}",
+        f"-DDD_FEATURE_CRASH_REPORTING={'ON' if has_crash_reporting else 'OFF'}",
     ]
+
+    # MSVC refuses to link objects built against different C runtimes, so build with the
+    # package's runtime library. An unset value means CMake's default in both builds;
+    # the value may contain generator expressions, which resolve the same way for the
+    # same configuration.
+    if "CMAKE_MSVC_RUNTIME_LIBRARY" in cache:
+        configure_args.append(
+            f"-DCMAKE_MSVC_RUNTIME_LIBRARY={cache['CMAKE_MSVC_RUNTIME_LIBRARY']}")
     toolchain_file = (cache.get("CMAKE_TOOLCHAIN_FILE")
                       or os.environ.get("CMAKE_TOOLCHAIN_FILE"))
     if toolchain_file:
@@ -379,7 +390,7 @@ def run_consumer_test(cache: dict[str, str], platform: str, linkage: str,
     if cache.get("CMAKE_GENERATOR_PLATFORM"):
         configure_args += ["-A", cache["CMAKE_GENERATOR_PLATFORM"]]
     run(configure_args)
-    run(["cmake", "--build", str(build_dir), "--config", "Release"])
+    run(["cmake", "--build", str(build_dir), "--config", build_config])
 
     # Multi-config generators (e.g. Visual Studio) write the executable to a
     # per-configuration subdirectory
@@ -393,8 +404,8 @@ def run_consumer_test(cache: dict[str, str], platform: str, linkage: str,
     handler_name = "crashpad_handler.exe" if platform == "windows" else "crashpad_handler"
     has_handler = (exe_path.parent / handler_name).is_file()
     if has_handler != expect_crashpad:
-        errors.append(f"datadog_enable() {'did not deploy' if expect_crashpad else 'deployed'} "
-                      f"{handler_name} alongside the executable")
+        action = "did not deploy" if expect_crashpad else "deployed"
+        errors.append(f"datadog_enable() {action} {handler_name} alongside the executable")
 
     # On Windows, a shared build's DLL is found via PATH, since datadog_enable() doesn't
     # deploy it
@@ -402,7 +413,7 @@ def run_consumer_test(cache: dict[str, str], platform: str, linkage: str,
     if platform == "windows" and linkage == "shared":
         env["PATH"] = f"{package_dir / 'bin'}{os.pathsep}{env.get('PATH', '')}"
     output = run([str(exe_path)], env=env).strip()
-    expect_inprocess = (parse_cmake_bool(cache.get("DD_FEATURE_CRASH_REPORTING", "ON"))
+    expect_inprocess = (has_crash_reporting
                         and cache.get("DD_CRASH_MODE", "inprocess") != "noop")
     expected_output = f"inprocess={int(expect_inprocess)} crashpad={int(expect_crashpad)}"
     print(f"- Consumer executable reports: {output}")
@@ -438,6 +449,11 @@ def main():
                         action="store_true",
                         help=("For a Linux static library: fail unless it was compiled "
                               "against libc++, with no references to libstdc++"))
+    parser.add_argument("--config", default=None,
+                        help=("Build configuration that the package was built with, e.g. "
+                              "RelWithDebInfo; defaults to CMAKE_BUILD_TYPE from "
+                              "CMakeCache.txt, and is required for multi-config "
+                              "generators that leave it unset"))
     args = parser.parse_args()
 
     expected_linkage = "shared" if parse_cmake_bool(args.build_shared_libs) else "static"
@@ -476,13 +492,18 @@ def main():
     # must contain a license text for each third-party component built into it, and no
     # others, so that licenses/ accurately lists the third-party code in that package.
     cache = read_cmake_cache(args.build_dir)
+    build_config = args.config or cache.get("CMAKE_BUILD_TYPE")
+    if not build_config:
+        sys.exit("ERROR: CMAKE_BUILD_TYPE is not set in CMakeCache.txt; pass --config "
+                 "with the configuration that the package was built with")
     license_files = expected_license_files(platform, cache)
     print(f"Checking {archive_path.name} ({len(files)} files):")
     errors: list[str] = []
     required_files = COMMON_REQUIRED_FILES + REQUIRED_FILES[(platform, linkage)]
-    forbidden_files = FORBIDDEN_FILES.get((platform, linkage), [])
+    forbidden_files = list(FORBIDDEN_FILES.get((platform, linkage), []))
     if built_with_crashpad(cache):
-        required_files += CRASHPAD_COMMON_REQUIRED_FILES + CRASHPAD_REQUIRED_FILES[platform]
+        required_files += CRASHPAD_COMMON_REQUIRED_FILES
+        required_files += CRASHPAD_REQUIRED_FILES[platform]
         forbidden_files += crashpad_library_files(platform)
     for path in required_files + sorted(license_files):
         if path in files:
@@ -525,7 +546,7 @@ def main():
     try:
         with zipfile.ZipFile(archive_path) as archive:
             archive.extractall(work_dir)
-        errors = run_consumer_test(cache, platform, linkage,
+        errors = run_consumer_test(cache, platform, linkage, build_config,
                                    work_dir / prefix.rstrip("/"), work_dir)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)

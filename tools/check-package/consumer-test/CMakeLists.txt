@@ -12,3 +12,10 @@ find_package(Datadog REQUIRED CONFIG)
 
 add_executable(consumer_test consumer_test.cpp)
 datadog_enable(consumer_test)
+
+# A package built with DD_FEATURE_CRASH_REPORTING=OFF has no Crash Reporting API at all,
+# so the executable only calls it when the package includes the feature
+option(DD_FEATURE_CRASH_REPORTING "Whether the package includes Crash Reporting" ON)
+if(DD_FEATURE_CRASH_REPORTING)
+    target_compile_definitions(consumer_test PRIVATE CONSUMER_TEST_CRASH_REPORTING)
+endif()
