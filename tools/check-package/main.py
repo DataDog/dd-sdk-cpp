@@ -91,7 +91,7 @@ CRASHPAD_COMMON_REQUIRED_FILES = [
 
 # Crashpad's static libraries, which a package must not contain: a shared library links
 # them in, and a static library has them merged into it
-CRASHPAD_LIBRARY_NAMES = ["client", "common", "util", "mig_output", "base"]
+CRASHPAD_LIBRARY_NAMES = ["client", "common", "util", "mig_output", "base", "zlib"]
 
 # A symbol that the Crashpad client defines, and that the SDK library must therefore
 # contain when built with Crashpad: crashpad::CrashpadClient::StartHandler, mangled for
