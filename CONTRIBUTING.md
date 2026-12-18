@@ -124,6 +124,22 @@ On Windows, the formatting targets do not require a `--config` flag (they are co
 - **Hash mismatch during LLVM download** — delete `llvm-tools/` and reconfigure; the auto-installer retries once automatically but will give up after a second failure.
 - **Want to skip these tools entirely?** — configure with `-DDD_ENABLE_CLANG_FORMAT=OFF -DDD_ENABLE_CLANG_TIDY=OFF`. Your PR will then need to pass these checks in CI; if you are an external contributor, it is safer to run them locally first.
 
+### Updating depot_tools
+
+Builds with `DD_CRASH_MODE=crashpad` fetch and build Crashpad with Chromium's [depot_tools](https://chromium.googlesource.com/chromium/tools/depot_tools), which [`tools/bootstrap-crashpad`](./tools/bootstrap-crashpad/main.py) clones to `chromium/depot_tools`. Because depot_tools runs during release builds, it's pinned to a reviewed commit, `__depot_tools_revision__` in that script. depot_tools' self-update is disabled, and each build checks out the pinned commit, so a build never runs a newer depot_tools than the pin.
+
+To update the pin to the latest upstream commit:
+
+```
+python3 tools/bootstrap-crashpad/main.py depot-tools update
+```
+
+To pin a specific commit instead, pass `--revision <commit>`. The command rewrites `__depot_tools_revision__`, checks out and bootstraps the new revision, and prints a `git log` command to review the upstream changes since the previous pin. Then:
+
+1. Review the upstream changes.
+2. Build with `-DDD_CRASH_MODE=crashpad` and run the tests, as described in [Building the SDK](#building-the-sdk) and [Running tests](#running-tests).
+3. Commit the updated script in its own PR, so that CI verifies the new revision on every platform before it's used for a release.
+
 ## Repository overview
 
 The SDK is built from modules, each with its own directory under [`src/`][src]: [`types`][types], [`core`][core], [`crash_processing`][crash-processing], and one module per feature. Each module's `CMakeLists.txt` declares the modules it depends on, and a module can only include the headers of those modules and its own (see [`cmake/modules.cmake`][modules-cmake]). Each module compiles as an object library, and static and shared builds alike produce a single library (`libddsdkcpp`, linked as `Datadog::sdk`) containing every module in the build.
