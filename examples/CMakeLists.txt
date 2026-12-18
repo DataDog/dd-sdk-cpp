@@ -30,6 +30,7 @@ add_executable(repl
     repl/commands_core.cpp
     repl/commands_crash.cpp
     repl/commands_logging.cpp
+    repl/commands_network_instrumentation.cpp
     repl/commands_profile.cpp
     repl/commands_profiling.cpp
     repl/commands_rum.cpp
