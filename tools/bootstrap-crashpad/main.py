@@ -607,10 +607,15 @@ def ensure_depot_tools():
                                 cwd=root, capture_output=True)
         return result.returncode == 0
 
-    # A fresh clone has no HEAD to compare, and an existing clone may predate the pin
+    # An existing clone may predate the pin. A fresh clone has no files checked out,
+    # even when its HEAD is already the pinned revision, and an interrupted checkout or
+    # local edits can leave the files out of sync with HEAD: check out the pin in
+    # either case.
     current = subprocess.run(['git', 'rev-parse', '--verify', '-q', 'HEAD'], cwd=root,
                              capture_output=True, text=True).stdout.strip()
-    if current != pinned:
+    files_match_head = subprocess.run(['git', 'diff', '--quiet', 'HEAD'], cwd=root,
+                                      capture_output=True).returncode == 0
+    if current != pinned or not files_match_head:
         if not has_commit():
             print(f'depot_tools revision {pinned} not present locally; fetching...')
             subprocess.check_call(['git', 'fetch', 'origin'], cwd=root)
@@ -1068,7 +1073,9 @@ def depot_tools_update_main(args: argparse.Namespace):
     script_path = os.path.abspath(__file__)
     with open(script_path, 'r', newline='') as f:
         script = f.read()
-    pattern = re.compile(r"^(__depot_tools_revision__ = ')([0-9a-f]{40})(')$",
+    # The file is read without translating line endings, so that writing it back
+    # preserves them: allow for a CRLF line ending, as in a Windows checkout
+    pattern = re.compile(r"^(__depot_tools_revision__ = ')([0-9a-f]{40})('\r?)$",
                          re.MULTILINE)
     script, count = pattern.subn(rf'\g<1>{new_revision}\g<3>', script)
     if count != 1:
