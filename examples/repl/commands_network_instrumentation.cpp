@@ -51,6 +51,7 @@ std::variant<std::shared_ptr<datadog::NetworkAdapter>, CommandResult> GetNetwork
   if (adapter_index >= state.num_network_adapters) {
     return CommandResult::Error("No network adapter at specified index!");
   }
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index)
   return state.network_adapters[adapter_index];
 }
 
@@ -94,8 +95,8 @@ CommandResult HandleCreateNetworkAdapter(State& state, const CommandInput& args)
   if (!network_adapter) {
     return CommandResult::Error("Logging::CreateNetworkAdapter() failed!");
   }
-  state.network_adapters[state.num_network_adapters++] =
-      std::move(network_adapter);  // NOLINT
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index)
+  state.network_adapters[state.num_network_adapters++] = std::move(network_adapter);
   return CommandResult::OK("Logging::CreateNetworkAdapter()");
 }
 
@@ -105,6 +106,7 @@ CommandResult HandleGetTraceForHostname(State& state, const CommandInput& args) 
   }
 
   // Find a slot to keep this trace
+  // NOLINTNEXTLINE(readability-qualified-auto)
   auto trace_slot =
       std::find(state.request_traces.begin(), state.request_traces.end(), std::nullopt);
   if (trace_slot == state.request_traces.end()) {
@@ -122,7 +124,7 @@ CommandResult HandleGetTraceForHostname(State& state, const CommandInput& args) 
   );
 
   // ... and the hostname
-  auto hostname = named.Get("hostname");
+  auto hostname = Unquote(named.Get("hostname"));
   if (hostname.empty()) {
     return CommandResult::Error("No hostname specified!");
   }
@@ -145,6 +147,7 @@ CommandResult HandleGetTraceForUrl(State& state, const CommandInput& args) {
   }
 
   // Find a slot to keep this trace
+  // NOLINTNEXTLINE(readability-qualified-auto)
   auto trace_slot =
       std::find(state.request_traces.begin(), state.request_traces.end(), std::nullopt);
   if (trace_slot == state.request_traces.end()) {
@@ -162,7 +165,7 @@ CommandResult HandleGetTraceForUrl(State& state, const CommandInput& args) {
   );
 
   // ... and the URL
-  auto url = named.Get("url");
+  auto url = Unquote(named.Get("url"));
   if (url.empty()) {
     return CommandResult::Error("No URL specified!");
   }

@@ -68,6 +68,8 @@ enum class TracingHeaderTypes : uint8_t {
  * Returns an union of the two given `TracingHeaderTypes`.
  */
 constexpr TracingHeaderTypes operator|(TracingHeaderTypes lhs, TracingHeaderTypes rhs) {
+  // Flag combinations need not match a named enumerator.
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
   return static_cast<TracingHeaderTypes>(
       static_cast<std::underlying_type_t<TracingHeaderTypes>>(lhs) |
       static_cast<std::underlying_type_t<TracingHeaderTypes>>(rhs)
@@ -78,6 +80,8 @@ constexpr TracingHeaderTypes operator|(TracingHeaderTypes lhs, TracingHeaderType
  * Returns an intersection of the two given `TracingHeaderTypes`.
  */
 constexpr TracingHeaderTypes operator&(TracingHeaderTypes lhs, TracingHeaderTypes rhs) {
+  // Flag combinations need not match a named enumerator.
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
   return static_cast<TracingHeaderTypes>(
       static_cast<std::underlying_type_t<TracingHeaderTypes>>(lhs) &
       static_cast<std::underlying_type_t<TracingHeaderTypes>>(rhs)
