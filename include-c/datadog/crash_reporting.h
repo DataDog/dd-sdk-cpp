@@ -32,6 +32,11 @@ extern "C" {
  * | inprocess     | yes       |          |
  * | crashpad      | yes       | yes      |
  *
+ * The prebuilt packages published with each release are built with
+ * DD_CRASH_MODE=crashpad, so they include both handlers, and ship the
+ * `crashpad_handler` executable in bin/. The exception is the Linux libc++ package
+ * built for Unreal Engine, which is built with DD_CRASH_MODE=inprocess.
+ *
  * - DD_CRASH_HANDLER_NONE: No crash handler: crashes in the current process aren't
  *   reported. Crash reports left behind by previous processes are still uploaded.
  * - DD_CRASH_HANDLER_INPROCESS: In-process handler: captures the callstack of the

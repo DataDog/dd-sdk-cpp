@@ -123,6 +123,21 @@ __apple_universal_artifacts__ = [
     'obj/third_party/mini_chromium/mini_chromium/base/libbase.a',
 ]
 
+# The GN targets that produce the Crashpad artifacts consumed by cmake/crashpad.cmake.
+# When Crashpad's tests won't be run, ninja builds only these (and their dependencies),
+# rather than every target, which includes the memory-intensive googletest and
+# googlemock test suites. Keep in sync with the paths registered in
+# cmake/crashpad.cmake.
+__crashpad_sdk_targets__ = [
+    'handler:crashpad_handler',
+    'client:client',
+    'client:common',
+    'util:util',
+    'third_party/mini_chromium/mini_chromium/base:base',
+]
+if sys.platform == 'darwin':
+    __crashpad_sdk_targets__.append('util:mig_output')
+
 
 def _default_parallel_job_count() -> int:
     # For CMake builds in CI, we pass '--parallel ${NUM_PARALLEL_BUILD_JOBS}' to ensure
@@ -286,6 +301,18 @@ class GnArgs:
             args.is_debug = False
         else:
             raise ValueError(f"Unsupported CMAKE_BUILD_TYPE: '{cmake_build_type}'")
+
+        # Crashpad's GN build compiles with debug info in all configurations on Windows,
+        # but only in debug builds elsewhere: also compile with debug info for
+        # RelWithDebInfo, so that the SDK's install can ship the handler's debug info
+        # (see cmake/debug-info.cmake)
+        if cmake_build_type == 'RelWithDebInfo' and sys.platform != 'win32':
+            args.extra_cflags.add('-g')
+
+        # On Linux, embed a build ID in each binary, so that debug info split from the
+        # handler can be matched to it reliably (as for the SDK; see cmake/compile.cmake)
+        if sys.platform.startswith('linux'):
+            args.extra_ldflags.add('-Wl,--build-id')
 
         # target_cpu: Default to the host arch; callers that build for other
         # architectures (see resolve_target_cpus) override this per build
@@ -731,7 +758,9 @@ def ensure_patched_source() -> None:
     _write_patch_stamp(stamp_path, expected_stamp)
 
 
-def build_crashpad(out_dir: str, gn_args: GnArgs, num_parallel_jobs: int, source_root: str = None):
+def build_crashpad(out_dir: str, gn_args: GnArgs, num_parallel_jobs: int,
+                   source_root: str = None, targets: List[str] = None):
+    """Build Crashpad into `out_dir`: only `targets` (GN labels) if given, else all."""
     if source_root is None:
         source_root = __crashpad_repo_root__
 
@@ -743,7 +772,8 @@ def build_crashpad(out_dir: str, gn_args: GnArgs, num_parallel_jobs: int, source
     print('Invoking GN to generate Ninja build files for crashpad...')
     _run_depot_tool(['gn', 'gen', out_dir, f'--args={str(gn_args)}'], source_root)
     print('Invoking Ninja to build crashpad...')
-    _run_depot_tool(['ninja', '-C', out_dir, '-j', str(num_parallel_jobs)], source_root)
+    ninja_args = ['ninja', '-C', out_dir, '-j', str(num_parallel_jobs)]
+    _run_depot_tool(ninja_args + (targets or []), source_root)
 
 
 def _is_up_to_date(output_path: str, input_paths: List[str]) -> bool:
@@ -790,8 +820,11 @@ def merge_universal_artifacts(out_dir: str, cpu_out_dirs: Dict[str, str]):
 
 
 def build_crashpad_for_cpus(out_dir: str, gn_args: GnArgs, target_cpus: List[str],
-                            num_parallel_jobs: int, source_root: str = None) -> Dict[str, str]:
+                            num_parallel_jobs: int, source_root: str = None,
+                            targets: List[str] = None) -> Dict[str, str]:
     """Build Crashpad for each of `target_cpus`, returning each cpu's build directory.
+
+    `targets` is passed through to build_crashpad.
 
     A single-architecture build uses `out_dir` directly. A multi-architecture (macOS
     universal) build uses `<out_dir>/arch/<cpu>` for each architecture, then merges
@@ -799,7 +832,7 @@ def build_crashpad_for_cpus(out_dir: str, gn_args: GnArgs, target_cpus: List[str
     """
     if len(target_cpus) == 1:
         build_crashpad(out_dir, replace(gn_args, target_cpu=target_cpus[0]),
-                       num_parallel_jobs, source_root)
+                       num_parallel_jobs, source_root, targets)
         return {target_cpus[0]: out_dir}
 
     cpu_out_dirs: Dict[str, str] = {}
@@ -807,7 +840,7 @@ def build_crashpad_for_cpus(out_dir: str, gn_args: GnArgs, target_cpus: List[str
         cpu_out_dir = os.path.join(out_dir, 'arch', target_cpu)
         print(f'Building crashpad for target_cpu={target_cpu}...')
         build_crashpad(cpu_out_dir, replace(gn_args, target_cpu=target_cpu),
-                       num_parallel_jobs, source_root)
+                       num_parallel_jobs, source_root, targets)
         cpu_out_dirs[target_cpu] = cpu_out_dir
     merge_universal_artifacts(out_dir, cpu_out_dirs)
     return cpu_out_dirs
@@ -905,7 +938,10 @@ def build_main(args: argparse.Namespace):
 
     # Use gn and ninja to produce a build of crashpad for each target architecture
     target_cpus = resolve_target_cpus(cmake_vars)
-    cpu_out_dirs = build_crashpad_for_cpus(args.out_dir, gn_args, target_cpus, args.parallel)
+    # Build only the artifacts the SDK consumes, unless Crashpad's tests will be run
+    targets = __crashpad_sdk_targets__ if args.no_test else None
+    cpu_out_dirs = build_crashpad_for_cpus(args.out_dir, gn_args, target_cpus,
+                                           args.parallel, targets=targets)
 
     # Run crashpad tests to validate the build, unless instructed not to
     if not args.no_test:
@@ -1170,8 +1206,9 @@ def dev_build_main(args: argparse.Namespace):
     # Build from the local clone; the datadog branch already carries the changes,
     # so there is no need to apply the patch here
     target_cpus = resolve_target_cpus(cmake_vars)
+    targets = __crashpad_sdk_targets__ if args.no_test else None
     cpu_out_dirs = build_crashpad_for_cpus(args.out_dir, gn_args, target_cpus, args.parallel,
-                                           source_root=local_clone)
+                                           source_root=local_clone, targets=targets)
 
     if not args.no_test:
         run_crashpad_tests_for_host(cpu_out_dirs, source_root=local_clone)

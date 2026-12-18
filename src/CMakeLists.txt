@@ -111,4 +111,13 @@ if(DD_BUILD_INSTALL)
         include(${DD_SDK_ROOT_DIR}/cmake/debug-info.cmake)
         install_shared_library_debug_info(ddsdkcpp lib bin)
     endif()
+
+    # A static build with Crashpad merges the Crashpad client and its dependencies into
+    # the installed library, so that consumers link a single library (a shared build
+    # links them into the library itself): see merge-static-libraries.cmake
+    get_property(crashpad_static_libraries GLOBAL PROPERTY CRASHPAD_STATIC_LIBRARIES)
+    if(NOT DD_BUILD_SHARED AND crashpad_static_libraries)
+        include(${DD_SDK_ROOT_DIR}/cmake/merge-static-libraries.cmake)
+        install_merged_static_library(ddsdkcpp lib ${crashpad_static_libraries})
+    endif()
 endif()
