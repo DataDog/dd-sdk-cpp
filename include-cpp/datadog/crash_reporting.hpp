@@ -36,8 +36,7 @@ class CrashReporting;
  *
  * The prebuilt packages published with each release are built with
  * DD_CRASH_MODE=crashpad, so they include both handlers, and ship the
- * `crashpad_handler` executable in bin/. The exception is the Linux libc++ package
- * built for Unreal Engine, which is built with DD_CRASH_MODE=inprocess.
+ * `crashpad_handler` executable in bin/.
  */
 enum class CrashHandler : uint8_t {
   /**

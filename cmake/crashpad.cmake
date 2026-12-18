@@ -106,6 +106,32 @@ else()
     set(CRASHPAD_MSVC_RUNTIME_LIBRARY "")
 endif()
 
+# On Linux, a toolchain that sets CMAKE_SYSROOT (such as ci/linux/unreal-toolchain.cmake)
+# builds against a sysroot rather than the host system. Crashpad's GN build uses its
+# own compiler settings, so we pass the toolchain's compiler, sysroot, and flags through
+# to the bootstrap script, which builds Crashpad with them. Such a sysroot may not
+# contain zlib, so Crashpad builds its embedded copy of zlib instead of linking the
+# system's. This is cached so that tools/check-package can tell which zlib the package
+# was built with. Crashpad's HTTP transport also includes curl's headers, which the
+# sysroot may not contain either: we use the include directories of the curl that the
+# SDK's build resolved (see src/core/CMakeLists.txt), or if the SDK doesn't use curl,
+# find its headers (e.g. via CMAKE_PREFIX_PATH). The directories are passed as a
+# pipe-separated list, and any generator expressions in them are evaluated when the
+# build command runs.
+set(CRASHPAD_CURL_INCLUDE_DIRS_ENCODED "")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSROOT)
+    set(CRASHPAD_ZLIB_SOURCE "embedded" CACHE INTERNAL "")
+    get_property(CRASHPAD_CURL_INCLUDE_DIRS GLOBAL PROPERTY DD_CURL_INCLUDE_DIRS)
+    if(NOT CRASHPAD_CURL_INCLUDE_DIRS)
+        find_path(CRASHPAD_CURL_INCLUDE_DIR curl/curl.h REQUIRED)
+        set(CRASHPAD_CURL_INCLUDE_DIRS ${CRASHPAD_CURL_INCLUDE_DIR})
+    endif()
+    string(REPLACE ";" "|" CRASHPAD_CURL_INCLUDE_DIRS_ENCODED
+        "${CRASHPAD_CURL_INCLUDE_DIRS}")
+else()
+    set(CRASHPAD_ZLIB_SOURCE "" CACHE INTERNAL "")
+endif()
+
 # The Crashpad handler process compiles dd-sdk-cpp's types and crash_processing modules
 # into itself (see handler/BUILD.gn in datadog.patch). To keep that build in sync with
 # ours, list the sources and include dirs of those modules in a GN scope file, which the
@@ -171,6 +197,14 @@ ExternalProject_Add(crashpad_external
         -c DD_COMPILE_OPTIONS=${DD_COMPILE_OPTIONS_ENCODED}
         -c DD_LINK_OPTIONS=${DD_LINK_OPTIONS_ENCODED}
         -c DD_SDK_CPP_SOURCES_FILE=${CRASHPAD_SDK_SOURCES_FILE}
+        -c CMAKE_SYSROOT=${CMAKE_SYSROOT}
+        -c CMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+        -c CMAKE_CXX_COMPILER_TARGET=${CMAKE_CXX_COMPILER_TARGET}
+        -c "CMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
+        -c "CMAKE_EXE_LINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}"
+        -c "CMAKE_CXX_STANDARD_LIBRARIES=${CMAKE_CXX_STANDARD_LIBRARIES}"
+        -c CRASHPAD_ZLIB_SOURCE=${CRASHPAD_ZLIB_SOURCE}
+        -c "CURL_INCLUDE_DIRS=${CRASHPAD_CURL_INCLUDE_DIRS_ENCODED}"
     INSTALL_COMMAND ""
     USES_TERMINAL_DOWNLOAD TRUE
     USES_TERMINAL_BUILD TRUE
@@ -242,6 +276,14 @@ set_crashpad_lib_path(CRASHPAD_BASE_LIB_PATH third_party/mini_chromium/mini_chro
 register_crashpad_artifact(crashpad_base_lib_file ${CRASHPAD_BASE_LIB_PATH})
 list(APPEND CRASHPAD_CLIENT_LINK_LIBRARIES ${CRASHPAD_BASE_LIB_PATH})
 
+# When Crashpad builds its embedded copy of zlib (see CRASHPAD_ZLIB_SOURCE above), 'util'
+# depends on it
+if(CRASHPAD_ZLIB_SOURCE STREQUAL "embedded")
+    set_crashpad_lib_path(CRASHPAD_ZLIB_LIB_PATH third_party/zlib zlib)
+    register_crashpad_artifact(crashpad_zlib_lib_file ${CRASHPAD_ZLIB_LIB_PATH})
+    list(APPEND CRASHPAD_CLIENT_LINK_LIBRARIES ${CRASHPAD_ZLIB_LIB_PATH})
+endif()
+
 # On macOS, Crashpad requires additional system frameworks
 if(APPLE)
     list(APPEND CRASHPAD_CLIENT_LINK_LIBRARIES "-framework CoreFoundation")
@@ -261,6 +303,7 @@ set_property(GLOBAL PROPERTY CRASHPAD_STATIC_LIBRARIES
     ${CRASHPAD_UTIL_LIB_PATH}
     ${CRASHPAD_MIG_OUTPUT_LIB_PATH}
     ${CRASHPAD_BASE_LIB_PATH}
+    ${CRASHPAD_ZLIB_LIB_PATH}
 )
 
 # Create an IMPORTED CMake target for the client library: depending on crashpad::client
@@ -315,8 +358,9 @@ if(DD_BUILD_INSTALL)
     )
 
     # Distribute license texts for Crashpad and the third-party code it builds in:
-    # mini_chromium everywhere, lss on Linux, and on Windows, an embedded zlib (other
-    # platforms use the system zlib) and getopt (used by crashpad_handler)
+    # mini_chromium everywhere, lss on Linux, and on Windows, an embedded zlib and getopt
+    # (used by crashpad_handler). Other platforms use the system zlib, unless
+    # CRASHPAD_ZLIB_SOURCE selects the embedded copy.
     install(FILES
         ${DD_SDK_ROOT_DIR}/licenses/crashpad.txt
         ${DD_SDK_ROOT_DIR}/licenses/mini_chromium.txt
@@ -331,6 +375,8 @@ if(DD_BUILD_INSTALL)
             ${DD_SDK_ROOT_DIR}/licenses/getopt.txt
             DESTINATION licenses
         )
+    elseif(CRASHPAD_ZLIB_SOURCE STREQUAL "embedded")
+        install(FILES ${DD_SDK_ROOT_DIR}/licenses/zlib.txt DESTINATION licenses)
     endif()
 
     # CrashpadConfig.cmake should be generated from the .cmake.in template and

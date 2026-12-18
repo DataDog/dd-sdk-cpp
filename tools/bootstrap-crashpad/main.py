@@ -82,6 +82,7 @@ import platform
 import pathlib
 import subprocess
 import argparse
+import shlex
 import tempfile
 from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Set
@@ -151,6 +152,15 @@ __crashpad_sdk_targets__ = [
 ]
 if sys.platform == 'darwin':
     __crashpad_sdk_targets__.append('util:mig_output')
+
+
+def _crashpad_sdk_targets(gn_args: 'GnArgs') -> List[str]:
+    """Returns the GN targets that the SDK consumes from a build with `gn_args`."""
+    targets = list(__crashpad_sdk_targets__)
+    if gn_args.crashpad_zlib_source == 'embedded':
+        # util depends on zlib, which the SDK's static library must then include
+        targets.append('third_party/zlib:zlib')
+    return targets
 
 
 def _default_parallel_job_count() -> int:
@@ -266,16 +276,24 @@ def _translate_cmake_link_option(opt: str) -> List[str]:
 
 @dataclass
 class GnArgs:
+    """The GN args for a Crashpad build.
+
+    Each extra_* list holds flags in the order they're passed to the compiler, linker,
+    or archiver, so that a flag and its operand (e.g. `-isystem <dir>`) stay together.
+    """
     is_debug: bool = False
     target_cpu: str = _gn_default_target_cpu()
     mac_deployment_target: str = ''
-    extra_cflags: Set[str] = field(default_factory=set)
-    extra_cflags_c: Set[str] = field(default_factory=set)
-    extra_cflags_cc: Set[str] = field(default_factory=set)
-    extra_cflags_objc: Set[str] = field(default_factory=set)
-    extra_cflags_objcc: Set[str] = field(default_factory=set)
-    extra_ldflags: Set[str] = field(default_factory=set)
-    extra_arflags: Set[str] = field(default_factory=set)
+    extra_cflags: List[str] = field(default_factory=list)
+    extra_cflags_c: List[str] = field(default_factory=list)
+    extra_cflags_cc: List[str] = field(default_factory=list)
+    extra_cflags_objc: List[str] = field(default_factory=list)
+    extra_cflags_objcc: List[str] = field(default_factory=list)
+    extra_ldflags: List[str] = field(default_factory=list)
+    extra_arflags: List[str] = field(default_factory=list)
+    clang_path: str = ''
+    target_sysroot: str = ''
+    crashpad_zlib_source: str = ''
     dd_sdk_cpp_sources_file: str = ""
 
     def __str__(self) -> str:
@@ -286,14 +304,20 @@ class GnArgs:
         if self.mac_deployment_target:
             args += [f'mac_deployment_target={json.dumps(self.mac_deployment_target)}']
         args += [
-            f'extra_cflags={json.dumps(" ".join(sorted(self.extra_cflags)))}',
-            f'extra_cflags_c={json.dumps(" ".join(sorted(self.extra_cflags_c)))}',
-            f'extra_cflags_cc={json.dumps(" ".join(sorted(self.extra_cflags_cc)))}',
-            f'extra_cflags_objc={json.dumps(" ".join(sorted(self.extra_cflags_objc)))}',
-            f'extra_cflags_objcc={json.dumps(" ".join(sorted(self.extra_cflags_objcc)))}',
-            f'extra_ldflags={json.dumps(" ".join(sorted(self.extra_ldflags)))}',
-            f'extra_arflags={json.dumps(" ".join(sorted(self.extra_arflags)))}',
+            f'extra_cflags={json.dumps(" ".join(self.extra_cflags))}',
+            f'extra_cflags_c={json.dumps(" ".join(self.extra_cflags_c))}',
+            f'extra_cflags_cc={json.dumps(" ".join(self.extra_cflags_cc))}',
+            f'extra_cflags_objc={json.dumps(" ".join(self.extra_cflags_objc))}',
+            f'extra_cflags_objcc={json.dumps(" ".join(self.extra_cflags_objcc))}',
+            f'extra_ldflags={json.dumps(" ".join(self.extra_ldflags))}',
+            f'extra_arflags={json.dumps(" ".join(self.extra_arflags))}',
         ]
+        if self.clang_path:
+            args += [f'clang_path={json.dumps(self.clang_path)}']
+        if self.target_sysroot:
+            args += [f'target_sysroot={json.dumps(self.target_sysroot)}']
+        if self.crashpad_zlib_source:
+            args += [f'crashpad_zlib_source={json.dumps(self.crashpad_zlib_source)}']
         if self.dd_sdk_cpp_sources_file:
             args += [f'dd_sdk_cpp_sources_file={json.dumps(self.dd_sdk_cpp_sources_file)}']
         return ' '.join(args)
@@ -321,12 +345,12 @@ class GnArgs:
         # RelWithDebInfo, so that the SDK's install can ship the handler's debug info
         # (see cmake/debug-info.cmake)
         if cmake_build_type == 'RelWithDebInfo' and sys.platform != 'win32':
-            args.extra_cflags.add('-g')
+            args.extra_cflags.append('-g')
 
         # On Linux, embed a build ID in each binary, so that debug info split from the
         # handler can be matched to it reliably (as for the SDK; see cmake/compile.cmake)
         if sys.platform.startswith('linux'):
-            args.extra_ldflags.add('-Wl,--build-id')
+            args.extra_ldflags.append('-Wl,--build-id')
 
         # target_cpu: Default to the host arch; callers that build for other
         # architectures (see resolve_target_cpus) override this per build
@@ -345,7 +369,7 @@ class GnArgs:
         # - preserve any flags that _do_ affect binary compatibility
         # - translate any foreign options (e.g. from MSVC) to natively-supported flags
         dd_compile_options_encoded = vars.get('DD_COMPILE_OPTIONS', '')
-        dd_compile_options = {x.strip() for x in dd_compile_options_encoded.split('|') if x.strip()}
+        dd_compile_options = [x.strip() for x in dd_compile_options_encoded.split('|') if x.strip()]
         for opt in dd_compile_options:
             _reject_unsupported_cmake_option(opt, 'DD_COMPILE_OPTIONS')
 
@@ -374,19 +398,32 @@ class GnArgs:
 
             # All remaining flags are carried into the GN build directly: this is
             # brittle, but it ensures that we explicitly deal with all compiler flags
-            args.extra_cflags.add(opt)
-            args.extra_cflags_cc.add(opt)
+            args.extra_cflags.append(opt)
+            args.extra_cflags_cc.append(opt)
 
         # extra_ldflags: Parse from DD_LINK_OPTIONS (pipe-separated)
         dd_link_options_encoded = vars.get('DD_LINK_OPTIONS', '')
-        dd_link_options = {x.strip() for x in dd_link_options_encoded.split('|') if x.strip()}
+        dd_link_options = [x.strip() for x in dd_link_options_encoded.split('|') if x.strip()]
         for opt in dd_link_options:
             _reject_unsupported_cmake_option(opt, 'DD_LINK_OPTIONS')
 
             # Strip sanitizer flags for the same reasons noted above
             if opt.startswith('-fsanitize') or opt.startswith('-fno-sanitize'):
                 continue
-            args.extra_ldflags.update(_translate_cmake_link_option(opt))
+            args.extra_ldflags.extend(_translate_cmake_link_option(opt))
+
+        # On Linux, a CMake toolchain that sets CMAKE_SYSROOT (such as
+        # ci/linux/unreal-toolchain.cmake) builds against a sysroot, often with its own
+        # compiler and C++ standard library. Build Crashpad the same way, so that its
+        # libraries are compatible with the SDK's and the handler runs on the systems
+        # that the sysroot targets.
+        cmake_sysroot = vars.get('CMAKE_SYSROOT', '')
+        if sys.platform.startswith('linux') and cmake_sysroot:
+            _apply_cmake_sysroot_toolchain(args, vars)
+
+        # crashpad_zlib_source: "embedded" builds Crashpad's own copy of zlib, for a
+        # sysroot that has none; if empty, Crashpad uses its default for the platform
+        args.crashpad_zlib_source = vars.get('CRASHPAD_ZLIB_SOURCE', '')
 
         # On Windows, require a non-empty MSVC_RUNTIME_LIBRARY and ensure that we're
         # building crashpad with the appropriate CRT binary. CMake may pass an empty value
@@ -415,14 +452,15 @@ class GnArgs:
 
             # Discard any CRT flags that were previously set via DD_COMPILE_OPTIONS, to
             # ensure that we provide a single, unambiguous value
-            for flag_to_discard in crt_flags.values():
-                args.extra_cflags.discard(flag_to_discard)
-                args.extra_cflags_cc.discard(flag_to_discard)
+            args.extra_cflags = [x for x in args.extra_cflags
+                                 if x not in crt_flags.values()]
+            args.extra_cflags_cc = [x for x in args.extra_cflags_cc
+                                    if x not in crt_flags.values()]
             
             # Supply the appropriate CRT flag (/MT, /MD, etc.) to cl.exe to ensure that
             # crashpad binaries will be compatible with artifacts from the CMake build
-            args.extra_cflags.add(crt_flag)
-            args.extra_cflags_cc.add(crt_flag)
+            args.extra_cflags.append(crt_flag)
+            args.extra_cflags_cc.append(crt_flag)
 
         # The Crashpad build will resolve the appropriate toolchain based on platform
         # (e.g. "gcc_like_toolchain" on macOS/Linux; "msvc_toolchain_x64" on Windows),
@@ -442,6 +480,72 @@ class GnArgs:
             args.dd_sdk_cpp_sources_file = dd_sdk_cpp_sources_file
 
         return args
+
+
+def _split_cmake_flags(var_name: str, value: str) -> List[str]:
+    """Split a CMake flags string, e.g. CMAKE_CXX_FLAGS, into individual flags."""
+    flags = shlex.split(value)
+    for flag in flags:
+        _reject_unsupported_cmake_option(flag, var_name)
+    return flags
+
+
+def _apply_cmake_sysroot_toolchain(args: GnArgs, vars: Dict[str, str]) -> None:
+    """Configure `args` to build with a CMake toolchain that targets a sysroot.
+
+    Crashpad's GN build on Linux runs `<clang_path>/bin/clang`, `clang++`, and
+    `llvm-ar`, and compiles with `--sysroot=<target_sysroot>`. We point these at the
+    toolchain's compiler and sysroot, and carry over the flags that select its target
+    and C++ standard library: e.g. for Unreal Engine's toolchain, `-stdlib=libc++` to
+    compile, and when linking the handler, `-nostdlib++` followed by the paths to
+    libc++.a and libc++abi.a.
+    """
+    cmake_sysroot = vars['CMAKE_SYSROOT']
+    if not os.path.isdir(cmake_sysroot):
+        raise ValueError(f"CMAKE_SYSROOT is not a directory: '{cmake_sysroot}'")
+    args.target_sysroot = cmake_sysroot
+
+    # The GN build requires a clang toolchain laid out as <clang_path>/bin/clang etc.
+    cmake_cxx_compiler = vars.get('CMAKE_CXX_COMPILER', '')
+    clang_path = os.path.dirname(os.path.dirname(cmake_cxx_compiler))
+    for tool in ('clang', 'clang++', 'llvm-ar'):
+        if not os.path.isfile(os.path.join(clang_path, 'bin', tool)):
+            raise ValueError(
+                f"Crashpad builds with a sysroot require a clang toolchain that "
+                f"contains bin/{tool}, alongside CMAKE_CXX_COMPILER "
+                f"('{cmake_cxx_compiler}')")
+    args.clang_path = clang_path
+
+    # Compile and link for the same target as the CMake build
+    target = vars.get('CMAKE_CXX_COMPILER_TARGET', '')
+    if target:
+        args.extra_cflags.append(f'--target={target}')
+        args.extra_ldflags.append(f'--target={target}')
+
+    # Carry over the toolchain's C++ flags, except warning and sanitizer flags, for the
+    # same reasons as DD_COMPILE_OPTIONS. The C++ standard library that they select
+    # must also be selected when linking the handler.
+    for flag in _split_cmake_flags('CMAKE_CXX_FLAGS', vars.get('CMAKE_CXX_FLAGS', '')):
+        if flag.startswith(('-W', '-fsanitize', '-fno-sanitize')):
+            continue
+        args.extra_cflags_cc.append(flag)
+        if flag.startswith('-stdlib='):
+            args.extra_ldflags.append(flag)
+
+    # On Linux, Crashpad's HTTP transport includes curl's headers (and loads libcurl at
+    # runtime), which a sysroot may not contain: use the directories that CMake found
+    # (pipe-separated). GN splices flags into shell commands unquoted, so quote each.
+    curl_include_dirs = vars.get('CURL_INCLUDE_DIRS', '')
+    for curl_include_dir in (x for x in curl_include_dirs.split('|') if x):
+        args.extra_cflags.append(f'-isystem{shlex.quote(curl_include_dir)}')
+
+    # Carry over the flags and libraries used to link executables. GN passes
+    # extra_ldflags before the objects being linked: this works for the libraries in
+    # CMAKE_CXX_STANDARD_LIBRARIES with lld, which resolves symbols from an archive
+    # regardless of its position on the command line, but GNU ld would not pull in
+    # their members.
+    for var_name in ('CMAKE_EXE_LINKER_FLAGS', 'CMAKE_CXX_STANDARD_LIBRARIES'):
+        args.extra_ldflags.extend(_split_cmake_flags(var_name, vars.get(var_name, '')))
 
 
 def _depot_tools_env() -> Dict[str, str]:
@@ -1020,7 +1124,7 @@ def build_main(args: argparse.Namespace):
     # Use gn and ninja to produce a build of crashpad for each target architecture
     target_cpus = resolve_target_cpus(cmake_vars)
     # Build only the artifacts the SDK consumes, unless Crashpad's tests will be run
-    targets = __crashpad_sdk_targets__ if args.no_test else None
+    targets = _crashpad_sdk_targets(gn_args) if args.no_test else None
     cpu_out_dirs = build_crashpad_for_cpus(args.out_dir, gn_args, target_cpus,
                                            args.parallel, targets=targets)
 
@@ -1351,7 +1455,7 @@ def dev_build_main(args: argparse.Namespace):
     # Build from the local clone; the datadog branch already carries the changes,
     # so there is no need to apply the patch here
     target_cpus = resolve_target_cpus(cmake_vars)
-    targets = __crashpad_sdk_targets__ if args.no_test else None
+    targets = _crashpad_sdk_targets(gn_args) if args.no_test else None
     cpu_out_dirs = build_crashpad_for_cpus(args.out_dir, gn_args, target_cpus, args.parallel,
                                            source_root=local_clone, targets=targets)
 
