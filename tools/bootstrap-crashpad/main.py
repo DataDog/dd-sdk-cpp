@@ -533,9 +533,11 @@ def _apply_cmake_sysroot_toolchain(args: GnArgs, vars: Dict[str, str]) -> None:
             args.extra_ldflags.append(flag)
 
     # On Linux, Crashpad's HTTP transport includes curl's headers (and loads libcurl at
-    # runtime), which a sysroot may not contain: use the directory that CMake found
-    if vars.get('CURL_INCLUDE_DIR'):
-        args.extra_cflags.append(f'-isystem{vars["CURL_INCLUDE_DIR"]}')
+    # runtime), which a sysroot may not contain: use the directories that CMake found
+    # (pipe-separated). GN splices flags into shell commands unquoted, so quote each.
+    curl_include_dirs = vars.get('CURL_INCLUDE_DIRS', '')
+    for curl_include_dir in (x for x in curl_include_dirs.split('|') if x):
+        args.extra_cflags.append(f'-isystem{shlex.quote(curl_include_dir)}')
 
     # Carry over the flags and libraries used to link executables. GN passes
     # extra_ldflags before the objects being linked: this works for the libraries in

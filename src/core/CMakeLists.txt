@@ -110,6 +110,10 @@ elseif(DD_HTTP_CLIENT STREQUAL "libcurl")
     target_link_libraries(ddsdkcpp_core PRIVATE CURL::libcurl)
     get_target_property(CURL_INCLUDE_DIRS CURL::libcurl INTERFACE_INCLUDE_DIRECTORIES)
     target_include_directories(ddsdkcpp_core SYSTEM PRIVATE ${CURL_INCLUDE_DIRS})
+
+    # Record curl's include directories for Crashpad's build, which needs curl's headers
+    # on Linux (see cmake/crashpad.cmake). These may contain generator expressions.
+    set_property(GLOBAL PROPERTY DD_CURL_INCLUDE_DIRS "${CURL_INCLUDE_DIRS}")
 elseif(DD_HTTP_CLIENT STREQUAL "none")
     # The SDK will be built without an HTTP client implementation. This option is
     # intended for Datadog cross-platform SDKs that want to bring their own HTTP client

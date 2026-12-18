@@ -113,14 +113,23 @@ endif()
 # contain zlib, so Crashpad builds its embedded copy of zlib instead of linking the
 # system's. This is cached so that tools/check-package can tell which zlib the package
 # was built with. Crashpad's HTTP transport also includes curl's headers, which the
-# sysroot may not contain either, so we find them as the SDK's build does (e.g. via
-# CMAKE_PREFIX_PATH).
+# sysroot may not contain either: we use the include directories of the curl that the
+# SDK's build resolved (see src/core/CMakeLists.txt), or if the SDK doesn't use curl,
+# find its headers (e.g. via CMAKE_PREFIX_PATH). The directories are passed as a
+# pipe-separated list, and any generator expressions in them are evaluated when the
+# build command runs.
+set(CRASHPAD_CURL_INCLUDE_DIRS_ENCODED "")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSROOT)
     set(CRASHPAD_ZLIB_SOURCE "embedded" CACHE INTERNAL "")
-    find_path(CRASHPAD_CURL_INCLUDE_DIR curl/curl.h REQUIRED)
+    get_property(CRASHPAD_CURL_INCLUDE_DIRS GLOBAL PROPERTY DD_CURL_INCLUDE_DIRS)
+    if(NOT CRASHPAD_CURL_INCLUDE_DIRS)
+        find_path(CRASHPAD_CURL_INCLUDE_DIR curl/curl.h REQUIRED)
+        set(CRASHPAD_CURL_INCLUDE_DIRS ${CRASHPAD_CURL_INCLUDE_DIR})
+    endif()
+    string(REPLACE ";" "|" CRASHPAD_CURL_INCLUDE_DIRS_ENCODED
+        "${CRASHPAD_CURL_INCLUDE_DIRS}")
 else()
     set(CRASHPAD_ZLIB_SOURCE "" CACHE INTERNAL "")
-    set(CRASHPAD_CURL_INCLUDE_DIR "")
 endif()
 
 # The Crashpad handler process compiles dd-sdk-cpp's types and crash_processing modules
@@ -195,7 +204,7 @@ ExternalProject_Add(crashpad_external
         -c "CMAKE_EXE_LINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}"
         -c "CMAKE_CXX_STANDARD_LIBRARIES=${CMAKE_CXX_STANDARD_LIBRARIES}"
         -c CRASHPAD_ZLIB_SOURCE=${CRASHPAD_ZLIB_SOURCE}
-        -c CURL_INCLUDE_DIR=${CRASHPAD_CURL_INCLUDE_DIR}
+        -c "CURL_INCLUDE_DIRS=${CRASHPAD_CURL_INCLUDE_DIRS_ENCODED}"
     INSTALL_COMMAND ""
     USES_TERMINAL_DOWNLOAD TRUE
     USES_TERMINAL_BUILD TRUE
