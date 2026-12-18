@@ -30,6 +30,10 @@ else()
     set(DD_LINK_OPTIONS_ENCODED "")
 endif()
 
+# For macOS universal builds, the bootstrap script builds Crashpad once per architecture
+# and merges the results with lipo. Encode the list the same way.
+string(REPLACE ";" "|" CRASHPAD_OSX_ARCHITECTURES_ENCODED "${CMAKE_OSX_ARCHITECTURES}")
+
 # Our bootstrap script requires Python3: any interpreter version will do, since we don't
 # require any pip packages, and since the crashpad build itself will use the python
 # interpreter bundled with depot_tools
@@ -162,6 +166,7 @@ ExternalProject_Add(crashpad_external
         -c CMAKE_CXX_STANDARD=${CMAKE_CXX_STANDARD}
         -c CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
         -c CMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}
+        -c CMAKE_OSX_ARCHITECTURES=${CRASHPAD_OSX_ARCHITECTURES_ENCODED}
         -c MSVC_RUNTIME_LIBRARY=${CRASHPAD_MSVC_RUNTIME_LIBRARY}
         -c DD_COMPILE_OPTIONS=${DD_COMPILE_OPTIONS_ENCODED}
         -c DD_LINK_OPTIONS=${DD_LINK_OPTIONS_ENCODED}
