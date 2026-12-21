@@ -617,6 +617,13 @@ static void write_modules(int fd) {
 
       // Retrieve build ID from cache
       const char* build_id = FindCachedBuildId(start_addr);
+      char build_id_buffer[MAX_BUILD_ID_LENGTH];
+
+      // Libraries loaded after SDK initialization are missing from the cache.
+      if (!build_id &&
+          ReadElfBuildId(pathname, build_id_buffer, sizeof(build_id_buffer))) {
+        build_id = build_id_buffer;
+      }
 
       // We've parsed the address range and pathname of a loaded module that should be
       // included in our crash report: write that information to the output file

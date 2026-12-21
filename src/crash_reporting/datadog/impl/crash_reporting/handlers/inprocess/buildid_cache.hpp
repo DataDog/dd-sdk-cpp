@@ -42,6 +42,15 @@ struct ModuleBuildIdCache {
 // Global cache instance (zero-initialized)
 extern ModuleBuildIdCache g_module_build_id_cache;
 
+#ifdef __linux__
+/**
+ * Reads a GNU Build ID from the ELF file at `module_path`. Async-signal-safe; uses
+ * bounded parsing and fixed-size storage. On success, writes the complete lowercase hex
+ * ID to `out_buffer` and returns true. On failure, returns false.
+ */
+bool ReadElfBuildId(const char* module_path, char* out_buffer, size_t buffer_size);
+#endif
+
 /**
  * Initializes the build ID cache as part of crash handler initialization, allowing
  * later lookup of cached build IDs in the signal-safe crash handler path. Not
