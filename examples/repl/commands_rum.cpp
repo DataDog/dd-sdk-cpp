@@ -280,6 +280,11 @@ CommandResult HandleStartView(State& state, const CommandInput& args) {
   auto attrs = CollectAttributes(named);
 
   state.rum->StartView(view_key, view_name, attrs.value_or(datadog::Attribute{}));
+
+  // The repl has no window: it counts as being in the foreground while a view is
+  // active, which is when timeseries are collected
+  state.active_view_key = view_key;
+  state.rum->OnEnterForeground();
   return CommandResult::OK("Rum::StartView()");
 }
 
@@ -304,6 +309,14 @@ CommandResult HandleStopView(State& state, const CommandInput& args) {
   auto attrs = CollectAttributes(named);
 
   state.rum->StopView(view_key, attrs.value_or(datadog::Attribute{}));
+
+  // Without an active view, the repl counts as being in the background: this writes the
+  // timeseries collected so far. Stopping a view that another one has already replaced
+  // leaves the repl in the foreground
+  if (view_key == state.active_view_key) {
+    state.active_view_key.clear();
+    state.rum->OnEnterBackground();
+  }
   return CommandResult::OK("Rum::StopView()");
 }
 
