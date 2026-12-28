@@ -55,6 +55,7 @@ CommandResult HandleResetCore(State& state, const CommandInput&) {
   if (!state.core) {
     return CommandResult::Error("Core does not exist!");
   }
+  state.load_threads.StopAll();
   state.core.reset();
   return CommandResult::OK("std::shared_ptr<Core>::reset()");
 }
