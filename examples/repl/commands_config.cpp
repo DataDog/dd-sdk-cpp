@@ -238,6 +238,22 @@ CommandResult HandleSetConfig(State& state, const CommandInput& args) {
     return CommandResult::OK("RumConfig::SetApplicationId()");
   }
 
+  // set-config timeseries <on|off>
+  if (args.Peek() == "timeseries") {
+    std::string_view value = args[1];
+    if (value != "on" && value != "off") {
+      return CommandResult::Error("Value for timeseries must be 'on' or 'off'!");
+    }
+    // Launching counts as the foreground; enter-background and enter-foreground report
+    // every later change
+    datadog::TimeseriesConfiguration timeseries{true};
+    if (value == "off") {
+      timeseries.SetTypes({});
+    }
+    state.rum_config.SetTimeseriesConfiguration(timeseries);
+    return CommandResult::OK("RumConfig::SetTimeseriesConfiguration()");
+  }
+
   // set-config crash-reporting-handler-exe-path <value>
   if (args.Peek() == "crash-reporting-handler-exe-path") {
     std::string_view value = args[1];

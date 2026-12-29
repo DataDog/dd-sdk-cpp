@@ -29,11 +29,13 @@ add_executable(repl
     repl/commands.cpp
     repl/commands_core.cpp
     repl/commands_crash.cpp
+    repl/commands_load.cpp
     repl/commands_logging.cpp
     repl/commands_profile.cpp
     repl/commands_profiling.cpp
     repl/commands_rum.cpp
     repl/commands_util.cpp
+    repl/load.cpp
 )
 target_compile_definitions(repl PRIVATE WITH_DATADOG_ALLOCATION_TRACKING=1)
 target_enable_strict_warnings(repl)

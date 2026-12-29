@@ -43,6 +43,9 @@ add_executable(tests
     impl/types/util/insecure_random_generator_test.cpp
     impl/types/upload_util_test.cpp
     impl/types/tracing/deterministic_sampler_test.cpp
+    # The load that the repl generates on demand doesn't depend on the SDK
+    repl/load_test.cpp
+    ${DD_SDK_ROOT_DIR}/examples/repl/load.cpp
     support/allocation_tracker.cpp
     support/attribute_debug.cpp
 )
@@ -265,6 +268,7 @@ target_compile_definitions(tests PRIVATE JSON_USE_IMPLICIT_CONVERSIONS=0)
 
 target_include_directories(tests
     PRIVATE .
+    PRIVATE ${DD_SDK_ROOT_DIR}/examples
 )
 
 # Tests call the internal functions of the modules they test, so they link each module's

@@ -28,6 +28,12 @@ CommandResult HandleNop(State& state, const CommandInput& args);
 CommandResult HandleStartProfile(State& state, const CommandInput& args);
 CommandResult HandleStopProfile(State& state, const CommandInput& args);
 
+// load
+CommandResult HandleStartCpuLoad(State& state, const CommandInput& args);
+CommandResult HandleStopCpuLoad(State& state, const CommandInput& args);
+CommandResult HandleStartMemoryLoad(State& state, const CommandInput& args);
+CommandResult HandleStopMemoryLoad(State& state, const CommandInput& args);
+
 // config
 CommandResult HandleSetConfig(State& state, const CommandInput& args);
 
@@ -58,6 +64,8 @@ CommandResult HandleAddRumAttribute(State& state, const CommandInput& args);
 CommandResult HandleAddViewAttribute(State& state, const CommandInput& args);
 CommandResult HandleAddFeatureFlagEvaluation(State& state, const CommandInput& args);
 CommandResult HandleAddFeatureFlagEvaluations(State& state, const CommandInput& args);
+CommandResult HandleEnterForeground(State& state, const CommandInput& args);
+CommandResult HandleEnterBackground(State& state, const CommandInput& args);
 CommandResult HandleStopSession(State& state, const CommandInput& args);
 CommandResult HandleStartView(State& state, const CommandInput& args);
 CommandResult HandleStopView(State& state, const CommandInput& args);

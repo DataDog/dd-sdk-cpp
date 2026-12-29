@@ -49,6 +49,20 @@ CommandResult Handle(State& state, const CommandInput& input) {
     return HandleStopProfile(state, input.Shift());
   }
 
+  // Load
+  if (input.Peek() == "start-cpu-load") {
+    return HandleStartCpuLoad(state, input.Shift());
+  }
+  if (input.Peek() == "stop-cpu-load") {
+    return HandleStopCpuLoad(state, input.Shift());
+  }
+  if (input.Peek() == "start-memory-load") {
+    return HandleStartMemoryLoad(state, input.Shift());
+  }
+  if (input.Peek() == "stop-memory-load") {
+    return HandleStopMemoryLoad(state, input.Shift());
+  }
+
   // datadog::CoreConfig, datadog::RumConfig
   if (input.Peek() == "set-config") {
     return HandleSetConfig(state, input.Shift());
@@ -124,6 +138,12 @@ CommandResult Handle(State& state, const CommandInput& input) {
   }
   if (input.Peek() == "add-feature-flag-evaluations") {
     return HandleAddFeatureFlagEvaluations(state, input.Shift());
+  }
+  if (input.Peek() == "enter-foreground") {
+    return HandleEnterForeground(state, input.Shift());
+  }
+  if (input.Peek() == "enter-background") {
+    return HandleEnterBackground(state, input.Shift());
   }
   if (input.Peek() == "stop-session") {
     return HandleStopSession(state, input.Shift());
