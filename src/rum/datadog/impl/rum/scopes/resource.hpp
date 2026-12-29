@@ -56,7 +56,8 @@ class RumResourceScope {
       RumResourceMethod method,
       std::string_view url,
       Timestamp start_time,
-      const Attribute& attributes
+      const Attribute& attributes,
+      const std::optional<ResourceTraceContext>& trace_context = std::nullopt
   );
 
   // Scopes are non-copyable but movable
@@ -110,6 +111,7 @@ class RumResourceScope {
   std::string _url;
   Timestamp _started_at;
   Attribute _attributes;
+  std::optional<ResourceTraceContext> _trace_context;
 
   UUID _active_action_id_on_resource_start;
 

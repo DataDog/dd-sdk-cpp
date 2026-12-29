@@ -30,7 +30,8 @@ async def main(t: TestContext):
     set-config client-token fake-client-token
     set-config rum-application-id a991ca10-4004-4004-4004-beefbeefbeef
     create-core tracking-consent:granted
-    register-crash-reporting
+    register-crash-reporting handlers:crashpad
+    get-crash-handler-status
     register-rum
     start-core
     set-user-info usr-123 name:"Alice" email:"alice@example.com"
@@ -47,6 +48,9 @@ async def main(t: TestContext):
     await p.join()
     crash_time_ms = time.time_ns() // 1_000_000
     assert p.exitcode != 0
+
+    # And the Crashpad handler was selected and active
+    assert 'handler:crashpad is_active:true' in p.stdout, p.stdout
 
     # Then the Crashpad database directory was initialized by StartHandler()
     crashes_dir = t.storage.get_artifact_dir('.crashes')

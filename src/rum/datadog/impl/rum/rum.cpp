@@ -21,10 +21,13 @@
 #include "datadog/impl/rum/timeseries/pipeline_factory.hpp"
 
 namespace datadog::impl {
-
-Rum::Rum(const RumConfig& config, const platform::IClock& clock)
+Rum::Rum(
+    const RumConfig& config,
+    const platform::IClock& clock,
+    std::weak_ptr<SamplingDecisionProvider> sampling_decision_provider
+)
     : _global_attributes(Attribute::Object(8)),
-      _deps(config, clock),
+      _deps(config, clock, std::move(sampling_decision_provider)),
       _application(_deps),
       _application_snapshot(),
       _timeseries_types(
@@ -71,7 +74,9 @@ std::shared_ptr<Rum> Rum::CreateAndRegister(
     return nullptr;
   }
 
-  auto rum = std::make_shared<Rum>(config, core.GetClock());
+  auto rum = std::make_shared<Rum>(
+      config, core.GetClock(), core.GetSamplingDecisionProvider()
+  );
   if (!core.RegisterFeature(rum)) {
     return nullptr;
   }
@@ -279,11 +284,18 @@ void Rum::Start() {
       }
   );
 
+  const UUID session_id = UUID::Random();
+  const DeterministicSampler sampler(session_id, _deps.GetSessionSampleRate());
+  if (auto sampling_decision_provider = _deps.sampling_decision_provider.lock()) {
+    sampling_decision_provider->SetSessionSnapshot(session_id, sampler);
+    sampling_decision_provider->SetRumEnabled(true);
+  }
+
   // Before SDKInit is dispatched, so that the collector sees the first session
   StartTimeseries();
 
   // Dispatch SDKInit to start first session
-  DispatchAsync(RumCommand::SDKInit(GetBaseCommandParams()));
+  DispatchAsync(RumCommand::SDKInit(GetBaseCommandParams(), session_id, sampler));
 };
 
 void Rum::PrepareToStop() {
@@ -321,6 +333,10 @@ void Rum::Stop() {
   // Reset the once-per-SDK-lifetime TTFD guard so that it fires correctly if the SDK
   // is stopped and restarted (e.g. in tests).
   _ttfd_reported.store(false, std::memory_order_relaxed);
+
+  if (auto sampling_decision_provider = _deps.sampling_decision_provider.lock()) {
+    sampling_decision_provider->SetRumEnabled(false);
+  }
 
   // Note: _application will be destroyed when Rum is destroyed (after Core joins
   // the context thread). In-flight lambdas can safely access _application as long as
@@ -437,10 +453,15 @@ void Rum::StopAction(std::string_view new_name, const Attribute& attributes) {
 }
 
 void Rum::StartResource(
-    std::string_view key, const RumRequestDetails& request, const Attribute& attributes
+    std::string_view key,
+    const RumRequestDetails& request,
+    const Attribute& attributes,
+    const std::optional<ResourceTraceContext>& trace_context
 ) {
   DispatchAsync(
-      RumCommand::StartResource(GetBaseCommandParams(attributes), key, request)
+      RumCommand::StartResource(
+          GetBaseCommandParams(attributes), key, request, trace_context
+      )
   );
 }
 
@@ -448,10 +469,13 @@ void Rum::StopResource(
     std::string_view key,
     RumResponseDetails response,
     const std::optional<RumErrorDetails>& error,
-    const Attribute& attributes
+    const Attribute& attributes,
+    const std::optional<ResourceTraceContext>& trace_context
 ) {
   DispatchAsync(
-      RumCommand::StopResource(GetBaseCommandParams(attributes), key, response, error)
+      RumCommand::StopResource(
+          GetBaseCommandParams(attributes), key, response, error, trace_context
+      )
   );
 }
 

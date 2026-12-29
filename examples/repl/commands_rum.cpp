@@ -6,6 +6,7 @@
 
 #include <charconv>
 #include <optional>
+#include <utility>
 
 #include "datadog.hpp"
 
@@ -463,7 +464,32 @@ CommandResult HandleStartResource(State& state, const CommandInput& args) {
 
   auto attrs = CollectAttributes(named);
 
-  state.rum->StartResource(key, method, url, attrs.value_or(datadog::Attribute{}));
+  std::optional<datadog::ResourceTraceContext> trace_context;
+  if (named.Has("trace")) {
+    size_t trace_index = 0;
+    std::string_view trace_str = named.Get("trace");
+    auto res = std::from_chars(
+        trace_str.data(), trace_str.data() + trace_str.size(), trace_index
+    );
+    if (res.ec != std::errc{} || res.ptr != trace_str.data() + trace_str.size()) {
+      return CommandResult::Error(
+          "Value for 'trace' must specify request trace index!"
+      );
+    }
+    if (trace_index >= state.request_traces.size()) {
+      return CommandResult::Error("No request trace at specified index!");
+    }
+    auto& trace_slot = state.request_traces.at(trace_index);
+    if (!trace_slot) {
+      return CommandResult::Error("No request trace at specified index!");
+    }
+    trace_context = std::move(trace_slot->trace_context);
+    trace_slot.reset();
+  }
+
+  state.rum->StartResource(
+      key, method, url, attrs.value_or(datadog::Attribute{}), trace_context
+  );
   return CommandResult::OK("Rum::StartResource()");
 }
 
@@ -508,8 +534,31 @@ CommandResult HandleStopResource(State& state, const CommandInput& args) {
 
   auto attrs = CollectAttributes(named);
 
+  std::optional<datadog::ResourceTraceContext> trace_context;
+  if (named.Has("trace")) {
+    size_t trace_index = 0;
+    std::string_view trace_str = named.Get("trace");
+    auto res = std::from_chars(
+        trace_str.data(), trace_str.data() + trace_str.size(), trace_index
+    );
+    if (res.ec != std::errc{} || res.ptr != trace_str.data() + trace_str.size()) {
+      return CommandResult::Error(
+          "Value for 'trace' must specify request trace index!"
+      );
+    }
+    if (trace_index >= state.request_traces.size()) {
+      return CommandResult::Error("No request trace at specified index!");
+    }
+    auto& trace_slot = state.request_traces.at(trace_index);
+    if (!trace_slot) {
+      return CommandResult::Error("No request trace at specified index!");
+    }
+    trace_context = std::move(trace_slot->trace_context);
+    trace_slot.reset();
+  }
+
   state.rum->StopResource(
-      key, status_code, size, type, attrs.value_or(datadog::Attribute{})
+      key, status_code, size, type, attrs.value_or(datadog::Attribute{}), trace_context
   );
   return CommandResult::OK("Rum::StopResource()");
 }
@@ -548,6 +597,29 @@ CommandResult HandleStopResourceWithError(State& state, const CommandInput& args
 
   auto attrs = CollectAttributes(named);
 
+  std::optional<datadog::ResourceTraceContext> trace_context;
+  if (named.Has("trace")) {
+    size_t trace_index = 0;
+    std::string_view trace_str = named.Get("trace");
+    auto res = std::from_chars(
+        trace_str.data(), trace_str.data() + trace_str.size(), trace_index
+    );
+    if (res.ec != std::errc{} || res.ptr != trace_str.data() + trace_str.size()) {
+      return CommandResult::Error(
+          "Value for 'trace' must specify request trace index!"
+      );
+    }
+    if (trace_index >= state.request_traces.size()) {
+      return CommandResult::Error("No request trace at specified index!");
+    }
+    auto& trace_slot = state.request_traces.at(trace_index);
+    if (!trace_slot) {
+      return CommandResult::Error("No request trace at specified index!");
+    }
+    trace_context = std::move(trace_slot->trace_context);
+    trace_slot.reset();
+  }
+
   state.rum->StopResourceWithError(
       key,
       error_message,
@@ -555,7 +627,8 @@ CommandResult HandleStopResourceWithError(State& state, const CommandInput& args
       error_stack_trace,
       is_network_error,
       status_code,
-      attrs.value_or(datadog::Attribute{})
+      attrs.value_or(datadog::Attribute{}),
+      trace_context
   );
   return CommandResult::OK("Rum::StopResourceWithError()");
 }

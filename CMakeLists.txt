@@ -56,7 +56,10 @@ endif()
 
 # Top-level options for the build
 option(DD_BUILD_SHARED "Build Datadog SDK as shared library" ${BUILD_SHARED_LIBS})
-set(DD_CRASH_MODE "inprocess" CACHE STRING "Crash handler mode: noop, inprocess, or crashpad")
+# Crash handlers to compile in, additively: noop (no-op handler only), inprocess (adds
+# the in-process handler), or crashpad (adds the Crashpad handler too). Which compiled-in
+# handler runs is chosen at runtime, from those the application enables.
+set(DD_CRASH_MODE "inprocess" CACHE STRING "Crash handlers to compile in: noop, inprocess, or crashpad (additive)")
 set_property(CACHE DD_CRASH_MODE PROPERTY STRINGS "noop" "inprocess" "crashpad")
 
 # Features to build into the SDK's library. Each feature is implemented by the module of

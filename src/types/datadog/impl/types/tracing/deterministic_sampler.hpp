@@ -42,7 +42,7 @@ class DeterministicSampler final : public ISampler {
 
   bool Sample() const override;
 
-  float GetRulePSR() const override;
+  float GetSampleRate() const override;
 
   /**
    * Obtains a new sampler with the combined sample rate between this sampler's original

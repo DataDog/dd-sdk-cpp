@@ -6,7 +6,20 @@
 
 #include "repl/command.hpp"
 
+#include <cerrno>
 #include <charconv>
+#include <cstdlib>
+#include <string>
+
+// Picks the correct implementation for parsing floats, depending on the
+// build environment and deployment target.
+// See `src/types/datadog/impl/types/json/parse_primitives.cpp`
+#if defined(_LIBCPP_VERSION) &&                                      \
+    (_LIBCPP_VERSION < 200000 ||                                     \
+     (defined(_LIBCPP_AVAILABILITY_HAS_FROM_CHARS_FLOATING_POINT) && \
+      !_LIBCPP_AVAILABILITY_HAS_FROM_CHARS_FLOATING_POINT))
+#define PARSE_REPL_FLOAT_WITH_STRTOF
+#endif
 
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-constant-array-index)
 
@@ -75,6 +88,27 @@ int64_t NamedValueList::GetInt(std::string_view name) const {
   int64_t value{0};
   std::string_view str_value = Get(name);
   std::from_chars(str_value.data(), str_value.data() + str_value.size(), value);
+  return value;
+}
+
+float NamedValueList::GetFloat(std::string_view name) const {
+  auto text = Get(name);
+  float value{0.0F};
+
+#ifdef PARSE_REPL_FLOAT_WITH_STRTOF
+  std::string terminated{text};
+  errno = 0;
+  value = std::strtof(terminated.c_str(), nullptr);
+  if (errno == ERANGE) {
+    return 0.0F;
+  }
+#else
+  auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+  if (result.ec != std::errc{}) {
+    return 0.0F;
+  }
+#endif
+
   return value;
 }
 

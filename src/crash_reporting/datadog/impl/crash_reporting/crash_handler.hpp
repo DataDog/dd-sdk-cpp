@@ -72,12 +72,31 @@ class ICrashHandler {
   virtual void SetCrashContext(IFilesystem& fs, const CrashContext& ctx) = 0;
 };
 
-namespace CrashHandler {
+namespace CrashHandlerFactory {
+
 /**
- * Constructs a new instance of the ICrashHandler implementation type that's been linked
- * into this SDK build.
+ * Constructs a new no-op ICrashHandler, which is compiled into every build. It's
+ * installed when the application enables no crash handler, or when the selected handler
+ * fails to initialize.
  */
-std::unique_ptr<ICrashHandler> Create();
-}  // namespace CrashHandler
+std::unique_ptr<ICrashHandler> CreateNoop();
+
+#if WITH_DATADOG_INPROCESS_CRASH_HANDLER
+/**
+ * Constructs a new in-process ICrashHandler for the current platform. Compiled in when
+ * DD_CRASH_MODE is `inprocess` or `crashpad`.
+ */
+std::unique_ptr<ICrashHandler> CreateInprocess();
+#endif
+
+#if WITH_DATADOG_CRASHPAD_CRASH_HANDLER
+/**
+ * Constructs a new ICrashHandler that launches and registers with an out-of-process
+ * Crashpad handler. Compiled in when DD_CRASH_MODE is `crashpad`.
+ */
+std::unique_ptr<ICrashHandler> CreateCrashpad();
+#endif
+
+}  // namespace CrashHandlerFactory
 
 }  // namespace datadog::impl

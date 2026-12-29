@@ -23,8 +23,7 @@ test-macos:
     - .venv/bin/python tools/integration-test/main.py --crash-mode inprocess
 
 test-macos-crashpad:
-  # - COMPILE: Build with AppleClang 15 on macOS (host arch only; universal builds
-  #            require bootstrap-crashpad/main.py to support mac_universal target_cpu)
+  # - COMPILE: Build with AppleClang 15 on macOS as a universal binary (arm64, x86_64)
   # - CONFIG:  Debug build
   # - CRASH:   Use the Crashpad crash handling implementation
   # - EXTRAS:  Build test binaries and examples
@@ -41,6 +40,7 @@ test-macos-crashpad:
       cmake
       -DCMAKE_BUILD_TYPE=Debug
       -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
+      -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
       -DDD_ENABLE_ASSERTS=ON
       -DDD_BUILD_EXAMPLES=ON
       -DDD_BUILD_TESTING=ON

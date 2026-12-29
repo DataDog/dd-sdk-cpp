@@ -65,7 +65,9 @@ struct Fixture final {
 
   explicit Fixture(const RumConfig& config) {
     clock.FreezeAtMilliseconds(1700000000000);
-    rum = std::make_shared<impl::Rum>(config, clock);
+    rum = std::make_shared<impl::Rum>(
+        config, clock, std::weak_ptr<SamplingDecisionProvider>{}
+    );
     InternalTimeseriesConfiguration internal_config;
     internal_config.sampling_interval = 1h;
     RumTestAccess::SetTimeseriesInternals(
@@ -285,7 +287,8 @@ TEST_CASE("Rum timeseries flush on SDK stop", "[unit][rum][timeseries]") {
             .SetTimeseriesConfiguration(
                 TimeseriesConfiguration(true).SetTypes({TimeseriesType::Memory})
             ),
-        test.clock
+        test.clock,
+        std::weak_ptr<SamplingDecisionProvider>{}
     );
     InternalTimeseriesConfiguration internal_config;
     internal_config.buffer_size = 1000000;

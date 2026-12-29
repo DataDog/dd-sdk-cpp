@@ -320,6 +320,13 @@ void RumSessionScope::OnClose(
     const CoreContext& context,
     const EventWriter& writer
 ) {
+  // StopSession leaves no replacement, even if a timeout takes precedence.
+  if (command.Is<RumStopSessionPayload>()) {
+    if (auto provider = _deps.get().sampling_decision_provider.lock()) {
+      provider->ClearSessionSnapshot();
+    }
+  }
+
   // If we have an active view, cache its essential details in _active_view_on_close so
   // they can be conveyed to the next session we might create
   DATADOG_ASSERT(!_active_view_on_close, "last active view already cached on close");

@@ -49,6 +49,7 @@ Other important options include:
 - `-DCMAKE_BUILD_TYPE=Debug` (or `Release`, or `RelWithDbgInfo`)
 - `-DBUILD_SHARED_LIBS=ON` will build the SDK as a shared library; use `OFF` for a static library build
 - `-DDD_FEATURE_<NAME>=OFF` (e.g. `-DDD_FEATURE_RUM=OFF`) will leave a feature (`LOGGING`, `RUM`, `CRASH_REPORTING`, or `PROFILING`) out of the build, along with its public headers; the modules that features are built on are included as needed, and the examples and tests require every feature. Options that select an implementation within a feature, such as `DD_CRASH_MODE` or `DD_ENABLE_PROFILING`, have no effect when that feature is left out
+- `-DDD_CRASH_MODE=noop`, `inprocess`, or `crashpad` selects which crash handlers to compile in; modes are additive, so `crashpad` also includes the in-process handler. The default is `inprocess`. `crashpad` builds Crashpad from source (on macOS, also pass `-DCMAKE_OSX_DEPLOYMENT_TARGET`) and compiles the SDK as C++20
 - `-DDD_HTTP_CLIENT=winhttp`, `libcurl`, or `none` selects the HTTP client implementation; the default is `winhttp` on Windows and `libcurl` elsewhere
 - `-DDD_HTTP_USE_SYSTEM_LIBCURL=ON` will link the SDK dynamically against the version of libcurl installed on your system; use `OFF` to download libcurl, build it from source, and link it into the `dd-sdk-cpp` binary (this applies only when `DD_HTTP_CLIENT=libcurl`)
 - `-DDD_DEVELOPMENT_ALLOW_AUTO_INSTALL=ON` will permit the CMake configuration process to download **clang-format** and **clang-tidy** if not already present on your system
@@ -123,6 +124,22 @@ On Windows, the formatting targets do not require a `--config` flag (they are co
 - **Hash mismatch during LLVM download** — delete `llvm-tools/` and reconfigure; the auto-installer retries once automatically but will give up after a second failure.
 - **Want to skip these tools entirely?** — configure with `-DDD_ENABLE_CLANG_FORMAT=OFF -DDD_ENABLE_CLANG_TIDY=OFF`. Your PR will then need to pass these checks in CI; if you are an external contributor, it is safer to run them locally first.
 
+### Updating depot_tools
+
+Builds with `DD_CRASH_MODE=crashpad` fetch and build Crashpad with Chromium's [depot_tools](https://chromium.googlesource.com/chromium/tools/depot_tools), which [`tools/bootstrap-crashpad`](./tools/bootstrap-crashpad/main.py) clones to `chromium/depot_tools`. Because depot_tools runs during release builds, it's pinned to a reviewed commit, `__depot_tools_revision__` in that script. depot_tools' self-update is disabled, and each build checks out the pinned commit, so a build never runs a newer depot_tools than the pin.
+
+To update the pin to the latest upstream commit:
+
+```
+python3 tools/bootstrap-crashpad/main.py depot-tools update
+```
+
+To pin a specific commit instead, pass `--revision <commit>`. The command rewrites `__depot_tools_revision__`, checks out and bootstraps the new revision, and prints a `git log` command to review the upstream changes since the previous pin. Then:
+
+1. Review the upstream changes.
+2. Build with `-DDD_CRASH_MODE=crashpad` and run the tests, as described in [Building the SDK](#building-the-sdk) and [Running tests](#running-tests).
+3. Commit the updated script in its own PR, so that CI verifies the new revision on every platform before it's used for a release.
+
 ## Repository overview
 
 The SDK is built from modules, each with its own directory under [`src/`][src]: [`types`][types], [`core`][core], [`crash_processing`][crash-processing], and one module per feature. Each module's `CMakeLists.txt` declares the modules it depends on, and a module can only include the headers of those modules and its own (see [`cmake/modules.cmake`][modules-cmake]). Each module compiles as an object library, and static and shared builds alike produce a single library (`libddsdkcpp`, linked as `Datadog::sdk`) containing every module in the build.
@@ -156,7 +173,7 @@ Within a module's directory, `datadog/c/` and `datadog/cpp/` implement that modu
 - [`src/logging/`][logging] allows an application to create loggers which will send messages to Datadog.
 - [`src/rum/`][rum] allows an application to keep track of application state and user interactions via Views, Actions, Resources, etc., sending RUM events to Datadog.
 - [`src/crash_reporting/`][crash-reporting] automatically detects application crashes and sends crash reports to Datadog as RUM Errors.
-    - Multiple crash-handling mechanisms are planned; currently only `DD_CRASH_MODE=inprocess` is supported.
+    - Crash handlers are compiled in additively per `DD_CRASH_MODE` (`noop` < `inprocess` < `crashpad`), and the application enables the ones it can use at runtime; [`crash_handler_init.cpp`][crash-handler-init] picks one of those when the feature is registered.
 - [`src/profiling/`][profiling] configures and starts the dd-win-prof Windows profiler when the SDK starts, and stops it when the SDK stops. dd-win-prof hands each profile it produces to the feature, which stores it, with metadata describing it, for the Core to upload. Only available when building for Windows x64 with `DD_ENABLE_PROFILING=ON`; in all other builds the feature is a no-op.
 - [`tests/`][tests]: Unit tests for code in `src/`, along with test-only support code.
 - [`examples/`][examples] demonstrates usage of both C and C++ APIs.
@@ -190,6 +207,7 @@ Within a module's directory, `datadog/c/` and `datadog/cpp/` implement that modu
 [logging]: ./src/logging/
 [rum]: ./src/rum/
 [crash-reporting]: ./src/crash_reporting/
+[crash-handler-init]: ./src/crash_reporting/datadog/impl/crash_reporting/crash_handler_init.cpp
 [profiling]: ./src/profiling/
 [tests]: ./tests/
 [examples]: ./examples/

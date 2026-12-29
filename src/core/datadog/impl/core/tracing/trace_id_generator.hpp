@@ -6,13 +6,19 @@
 
 #pragma once
 
+#include <memory>
+
 #include "datadog/impl/core/platform/clock.hpp"
 #include "datadog/impl/types/tracing/trace_id.hpp"
-#include "datadog/impl/types/util/insecure_random_generator.hpp"
 
 namespace datadog::impl {
 
-/** Interface for a TraceID generator. */
+/**
+ * Interface for a TraceID generator.
+ *
+ * Implementations must be thread-safe, `Generate()` can be called from multiple threads
+ * simultaneously.
+ */
 class ITraceIDGenerator {
  public:
   virtual ~ITraceIDGenerator() = default;
@@ -35,7 +41,7 @@ class ITraceIDGenerator {
  */
 class DefaultTraceIDGenerator final : public ITraceIDGenerator {
  public:
-  DefaultTraceIDGenerator(const platform::IClock& clock);
+  DefaultTraceIDGenerator(std::shared_ptr<const platform::IClock> clock);
   DefaultTraceIDGenerator(const DefaultTraceIDGenerator&) = delete;
   DefaultTraceIDGenerator& operator=(const DefaultTraceIDGenerator&) = delete;
   DefaultTraceIDGenerator(DefaultTraceIDGenerator&&) = delete;
@@ -45,8 +51,7 @@ class DefaultTraceIDGenerator final : public ITraceIDGenerator {
   TraceID Generate() override;
 
  private:
-  const platform::IClock& _clock;
-  InsecureRandomUInt64Generator _random_generator;
+  const std::shared_ptr<const platform::IClock> _clock;
 };
 
 }  // namespace datadog::impl

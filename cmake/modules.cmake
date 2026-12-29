@@ -83,12 +83,12 @@ endfunction()
 # Applies the compile and link settings shared by every module's target and by the
 # library built from them.
 function(dd_configure_sdk_target target)
-    # Building the SDK requires either C++17 or C++20 at a minimum, depending on
-    # configuration. (The C++ API adheres to C++17, and the C API adheres to C99.)
+    # The C++ API adheres to C++17 (and the C API to C99), so consumers need only C++17.
+    # Building the SDK with Crashpad requires C++20, since Crashpad's headers do; that
+    # requirement is PRIVATE so that it doesn't propagate to consumers.
+    target_compile_features(${target} PUBLIC cxx_std_17)
     if(DD_FEATURE_CRASH_REPORTING AND DD_CRASH_MODE STREQUAL "crashpad")
-        target_compile_features(${target} PUBLIC cxx_std_20)
-    else()
-        target_compile_features(${target} PUBLIC cxx_std_17)
+        target_compile_features(${target} PRIVATE cxx_std_20)
     endif()
 
     # Add internal-only, header-only dependencies as PRIVATE SYSTEM includes
@@ -103,8 +103,10 @@ function(dd_configure_sdk_target target)
     target_enable_sanitizers(${target})
 
     # The in-process crash handler's POSIX stack-walking depends on intact frame
-    # pointers, and SDK code from any module may be on the stack when a crash occurs
-    if(DD_FEATURE_CRASH_REPORTING AND DD_CRASH_MODE STREQUAL "inprocess" AND UNIX)
+    # pointers, and SDK code from any module may be on the stack when a crash occurs. The
+    # in-process handler is compiled in both inprocess and crashpad modes.
+    if(DD_FEATURE_CRASH_REPORTING AND DD_CRASH_MODE MATCHES "^(inprocess|crashpad)$"
+       AND UNIX)
         target_compile_options(${target} PRIVATE -fno-omit-frame-pointer)
     endif()
 endfunction()

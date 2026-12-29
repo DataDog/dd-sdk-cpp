@@ -10,11 +10,13 @@
 
 #include "datadog/impl/core/core.hpp"
 #include "datadog/impl/core/feature.hpp"
+#include "datadog/impl/crash_reporting/crash_handler_init.hpp"
 #include "datadog/impl/crash_reporting/crash_reporting.hpp"
+#include "datadog/impl/crash_reporting/types.hpp"
 
 namespace datadog {
 
-CrashReportingConfig::CrashReportingConfig() = default;
+CrashReportingConfig::CrashReportingConfig() : enabled_handlers(0) {}
 
 CrashReportingConfig::CrashReportingConfig(const CrashReportingConfig&) = default;
 CrashReportingConfig& CrashReportingConfig::operator=(const CrashReportingConfig&) =
@@ -22,6 +24,16 @@ CrashReportingConfig& CrashReportingConfig::operator=(const CrashReportingConfig
 CrashReportingConfig::CrashReportingConfig(CrashReportingConfig&&) noexcept = default;
 CrashReportingConfig& CrashReportingConfig::operator=(CrashReportingConfig&&) noexcept =
     default;
+
+bool CrashReportingConfig::EnableHandler(CrashHandler handler) {
+  // Only handlers compiled into this build can be enabled; None isn't a handler that
+  // can be selected
+  if (handler == CrashHandler::None || !impl::IsCrashHandlerCompiled(handler)) {
+    return false;
+  }
+  enabled_handlers |= impl::CrashHandler_ToMask(handler);
+  return true;
+}
 
 CrashReportingConfig& CrashReportingConfig::SetHandlerExePath(std::string_view value) {
   handler_exe_path = value;
@@ -77,6 +89,13 @@ std::shared_ptr<CrashReporting> CrashReporting::Register(
       core->_diagnostic_threshold,
       CrashReporting::PrivateCtorTag{}
   );
+}
+
+// Status is process-wide, but the API exposes it per instance so that it's queried from
+// the handle returned by Register()
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static)
+CrashHandlerStatus CrashReporting::GetHandlerStatus() const {
+  return impl::CrashReporting::GetHandlerStatus();
 }
 
 }  // namespace datadog

@@ -16,7 +16,8 @@ RumResourceScope& RumResourceMap::Add(
     RumResourceMethod method,
     std::string_view url,
     Timestamp start_time,
-    const Attribute& attributes
+    const Attribute& attributes,
+    const std::optional<ResourceTraceContext>& trace_context
 ) {
   // With C++20 we could use `std::string_view key` for lookups, but C++17 does not
   // allow heterogenous lookup on std::unordered_map: therefore, we need to accept
@@ -35,7 +36,15 @@ RumResourceScope& RumResourceMap::Add(
       std::piecewise_construct,
       std::forward_as_tuple(key),
       std::forward_as_tuple(
-          deps, parent, resource_id, key, method, url, start_time, attributes
+          deps,
+          parent,
+          resource_id,
+          key,
+          method,
+          url,
+          start_time,
+          attributes,
+          trace_context
       )
   );
   return added.first->second;

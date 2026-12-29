@@ -48,7 +48,7 @@ class HasTimeseriesFixture {
 
   HasTimeseriesFixture()
       : config(APPLICATION_ID),
-        deps(config, clock),
+        deps(config, clock, {}),
         parent(deps),
         scope(
             deps,

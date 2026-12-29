@@ -1502,3 +1502,49 @@ index 90e0d8d7..d36c8d25 100644
  }
  
  }  // namespace
+diff --git a/snapshot/mac/process_reader_mac.cc b/snapshot/mac/process_reader_mac.cc
+index c77c0d39..2d20cf16 100644
+--- a/snapshot/mac/process_reader_mac.cc
++++ b/snapshot/mac/process_reader_mac.cc
+@@ -1,4 +1,6 @@
+ // Copyright 2014 The Crashpad Authors
++// Modifications Copyright 2026 Datadog, Inc.
++// Modified by Datadog, Inc.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+ // you may not use this file except in compliance with the License.
+@@ -509,7 +511,14 @@ void ProcessReaderMac::InitializeModules() {
+                                 file_type);
+     }
+ 
+-    if (file_type == MH_EXECUTE) {
++    // Under Rosetta 2, the translator's own images are loaded as MH_EXECUTE
++    // modules ahead of the translated program's main executable, so they're
++    // excluded when identifying the main executable.
++    const bool is_rosetta_runtime =
++        module.name == "/usr/libexec/rosetta/runtime" ||
++        module.name == "/Library/Apple/usr/libexec/oah/libRosettaRuntime";
++
++    if (file_type == MH_EXECUTE && !is_rosetta_runtime) {
+       // On macOS 14, the main executable does not normally show up at
+       // index 0. In previous versions of dyld, each loaded image was
+       // appended to the all image info vector as it was loaded.
+@@ -521,14 +530,11 @@ void ProcessReaderMac::InitializeModules() {
+       // main executable as the last item.
+       //
+       // The interface requires that the main executable be first in the list,
+-      // so swap it into the right position.
++      // so move it into the right position. Under Rosetta 2, it follows the
++      // translator's images rather than being the last item.
+       size_t index = modules_.size() - 1;
+-      if (index > 0) {
+-        CHECK_EQ(index, image_info_vector.size() - 1);
+-        if (main_executable_count == 0) {
+-          std::rotate(
+-              modules_.rbegin(), modules_.rbegin() + 1, modules_.rend());
+-        }
++      if (index > 0 && main_executable_count == 0) {
++        std::rotate(modules_.begin(), modules_.begin() + index, modules_.end());
+       }
+       if (main_executable_count > 0) {
+         LOG(WARNING) << base::StringPrintf(

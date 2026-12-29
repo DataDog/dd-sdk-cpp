@@ -79,6 +79,11 @@ CoreConfig& CoreConfig::SetVariant(std::string_view value) {
   return *this;
 }
 
+CoreConfig& CoreConfig::SetFirstPartyHosts(const FirstPartyHosts& value) {
+  first_party_hosts = value;
+  return *this;
+}
+
 CoreConfig& CoreConfig::SetBatchSize(BatchSize value) {
   batch_size = value;
   return *this;
@@ -154,6 +159,22 @@ std::shared_ptr<Core> Core::Create(
       config.diagnostic_handler,
       config.diagnostic_threshold,
       PrivateCtorTag{}
+  );
+}
+
+std::shared_ptr<NetworkAdapter> Core::CreateNetworkAdapter(
+    TraceInjectionPolicy policy,
+    float sample_rate,
+    std::optional<FirstPartyHosts> custom_first_party_hosts
+) {
+  if (!_impl) {
+    return std::make_shared<NetworkAdapter>(NetworkAdapter::PrivateCtorTag{});
+  }
+  return std::make_shared<NetworkAdapter>(
+      _impl->CreateNetworkAdapter(
+          policy, sample_rate, std::move(custom_first_party_hosts)
+      ),
+      NetworkAdapter::PrivateCtorTag{}
   );
 }
 

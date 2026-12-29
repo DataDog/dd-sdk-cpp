@@ -45,7 +45,8 @@ struct RumResourceMap {
       RumResourceMethod method,
       std::string_view url,
       Timestamp start_time,
-      const Attribute& attributes
+      const Attribute& attributes,
+      const std::optional<ResourceTraceContext>& trace_context = std::nullopt
   );
 
   /**

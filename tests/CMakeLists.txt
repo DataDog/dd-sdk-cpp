@@ -43,6 +43,7 @@ add_executable(tests
     impl/types/util/insecure_random_generator_test.cpp
     impl/types/upload_util_test.cpp
     impl/types/tracing/deterministic_sampler_test.cpp
+    impl/types/tracing/random_sampler_test.cpp
     # The load that the repl generates on demand doesn't depend on the SDK
     repl/load_test.cpp
     ${DD_SDK_ROOT_DIR}/examples/repl/load.cpp
@@ -55,8 +56,10 @@ if(TARGET ddsdkcpp_core)
         # diagnostic types that core defines
         impl/types/diagnostics_test.cpp
         c/core_c_api_test.cpp
+        c/network_adapter_c_api_test.cpp
         c/network_instrumentation_c_api_test.cpp
         cpp/core_cpp_api_test.cpp
+        cpp/network_adapter_cpp_api_test.cpp
         cpp/network_instrumentation_cpp_api_test.cpp
         impl/core/attribute/binary_test.cpp
         impl/core/http/body_writer_multipart_test.cpp
@@ -80,10 +83,13 @@ if(TARGET ddsdkcpp_core)
         impl/core/tracing/datadog_header_writer_test.cpp
         impl/core/tracing/first_party_hosts_matcher_tests.cpp
         impl/core/tracing/http_header_writer_test.cpp
+        impl/core/tracing/network_adapter_state_test.cpp
+        impl/core/tracing/network_adapter_test.cpp
         impl/core/tracing/span_id_generator_test.cpp
         impl/core/tracing/trace_id_generator_test.cpp
         impl/core/tracing/types_test.cpp
         impl/core/tracing/w3c_header_writer_test.cpp
+        impl/core/util/url_test.cpp
         impl/core/util/validation_test.cpp
         impl/core/block_test.cpp
         impl/core/context_test.cpp
@@ -170,9 +176,13 @@ if(TARGET ddsdkcpp_crash_reporting)
         cpp/crash_reporting_cpp_api_test.cpp
         impl/crash_reporting/data/crash_context_read_test.cpp
         impl/crash_reporting/data/crash_report_read_test.cpp
+        impl/crash_reporting/crash_handler_init_test.cpp
         impl/crash_reporting/crash_processing_test.cpp
         impl/crash_reporting/crash_reporting_test.cpp
     )
+
+    # Tests check which crash handlers are compiled in, which depends on DD_CRASH_MODE
+    target_compile_definitions(tests PRIVATE DATADOG_TEST_CRASH_MODE="${DD_CRASH_MODE}")
 endif()
 if(TARGET ddsdkcpp_profiling)
     target_sources(tests PRIVATE

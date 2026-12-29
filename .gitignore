@@ -1,5 +1,8 @@
 build/
-build-i386/
+# Additional build trees for other configurations (e.g. build-crashpad/, build-i386/),
+# configured alongside build/ so that switching DD_CRASH_MODE, sanitizers, or target
+# architecture doesn't require reconfiguring and rebuilding build/
+build-*/
 install/
 llvm-tools/
 Testing/

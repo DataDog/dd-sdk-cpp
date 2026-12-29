@@ -19,7 +19,8 @@ https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/developing.md
 
 Commands:
 
-- `main.py install`: clones depot_tools, runs `gclient sync` for crashpad source
+- `main.py install`: clones depot_tools at its pinned revision (see
+    __depot_tools_revision__), runs `gclient sync` for crashpad source
 - `main.py gn args --list`: Lists all input args for the generate gn build
 - `main.py gn ls`: Lists all targets in the generated gn build
 - `main.py gn desc //client:client --format=json`: Inspects gn build config for a target
@@ -32,11 +33,17 @@ Commands:
     - add `--no-install` to skip the install steps
     - add `--no-test` to skip running Crashpad's test suite
 - `main.py test`: runs crashpad tests
+    - for a multi-architecture macOS build, pass the per-architecture build directory
+        (e.g. `--out-dir <out-dir>/arch/arm64`)
 - `main.py patch update <path>`: generate a fresh datadog.patch from a local crashpad
     clone; update the pinned revision in .gclient/.gclient_entries if the branch has been
     rebased onto a new upstream commit. Defaults to the currently checked-out branch;
     pass `--branch <name>` to use a specific branch. Fails if the working tree has any
     uncommitted changes (staged, unstaged, or untracked-but-added).
+- `main.py depot-tools update`: update the pinned depot_tools revision
+    (__depot_tools_revision__ in this file) to the latest upstream commit, then check
+    out and bootstrap that revision
+    - add `--revision <commit>` to pin a specific commit instead
 - `main.py dev init <path>`: bootstrap a local crashpad clone for development; creates/
     validates the datadog branch and optionally runs gclient sync
     - add `--no-sync` to skip gclient sync
@@ -58,22 +65,38 @@ the following values MUST be provided:
     - Note that this value must be set in CMakeLists.txt before ANY project()
         directive is processed
 - (MSVC only): MSVC_RUNTIME_LIBRARY
+
+On macOS, CMAKE_OSX_ARCHITECTURES (pipe-separated, e.g. `arm64|x86_64`) may also be
+provided; if it's empty or omitted, Crashpad is built for the host architecture. When
+it names a single architecture, Crashpad is built for that architecture in the output
+directory. When it names several, Crashpad is built once per architecture, in
+`<out-dir>/arch/<gn-cpu>`, and the artifacts that the SDK consumes are merged into
+universal binaries (via `lipo`) at their usual paths within the output directory.
 """
 import os
 import sys
 import json
 import hashlib
+import re
 import platform
 import pathlib
 import subprocess
 import argparse
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Set
 
 __repo_root__ = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 __chromium_root__ = os.path.join(__repo_root__, 'chromium')
 __depot_tools_root__ = os.path.join(__chromium_root__, 'depot_tools')
+__depot_tools_url__ = 'https://chromium.googlesource.com/chromium/tools/depot_tools.git'
+
+# depot_tools provides the programs that fetch and build Crashpad (fetch, gclient, and
+# the gn and ninja wrappers), along with the CIPD client and Python runtime that it
+# bootstraps, so every build uses this reviewed revision rather than upstream main. To
+# update it, choose a newer commit from __depot_tools_url__, set it here, and verify
+# that Crashpad still builds on every platform.
+__depot_tools_revision__ = '4f03b64de807e57fa0c1168cb3e272237bc21511'
 __crashpad_build_root__ = os.path.join(__chromium_root__, 'crashpad')
 __crashpad_repo_root__ = os.path.join(__crashpad_build_root__, 'crashpad')
 __crashpad_test_binaries__ = [
@@ -95,6 +118,39 @@ __patch_file__ = os.path.join(
 __gclient_file__         = os.path.join(__crashpad_build_root__, '.gclient')
 __gclient_entries_file__ = os.path.join(__crashpad_build_root__, '.gclient_entries')
 __datadog_branch__       = 'datadog'
+
+# Maps each architecture that may appear in CMAKE_OSX_ARCHITECTURES to its GN target_cpu
+__apple_arch_to_gn_cpu__ = {
+    'arm64': 'arm64',
+    'x86_64': 'x64',
+}
+
+# The Crashpad artifacts consumed by cmake/crashpad.cmake, relative to the output
+# directory: for multi-architecture macOS builds, each of these is merged into a
+# universal binary. Keep in sync with the paths registered in cmake/crashpad.cmake.
+__apple_universal_artifacts__ = [
+    'crashpad_handler',
+    'obj/client/libclient.a',
+    'obj/client/libcommon.a',
+    'obj/util/libutil.a',
+    'obj/util/libmig_output.a',
+    'obj/third_party/mini_chromium/mini_chromium/base/libbase.a',
+]
+
+# The GN targets that produce the Crashpad artifacts consumed by cmake/crashpad.cmake.
+# When Crashpad's tests won't be run, ninja builds only these (and their dependencies),
+# rather than every target, which includes the memory-intensive googletest and
+# googlemock test suites. Keep in sync with the paths registered in
+# cmake/crashpad.cmake.
+__crashpad_sdk_targets__ = [
+    'handler:crashpad_handler',
+    'client:client',
+    'client:common',
+    'util:util',
+    'third_party/mini_chromium/mini_chromium/base:base',
+]
+if sys.platform == 'darwin':
+    __crashpad_sdk_targets__.append('util:mig_output')
 
 
 def _default_parallel_job_count() -> int:
@@ -127,6 +183,33 @@ def _gn_default_target_cpu():
     if machine.startswith("arm"):
         return "arm"
     raise RuntimeError(f"Unsupported architecture: {machine}")
+
+
+def resolve_target_cpus(vars: Dict[str, str]) -> List[str]:
+    """Return the GN target_cpu values that Crashpad should be built for.
+
+    On macOS, each entry of CMAKE_OSX_ARCHITECTURES (pipe-separated, as encoded by
+    cmake/crashpad.cmake) maps to one GN target_cpu. Elsewhere, or if no architectures
+    are given, Crashpad is built for the host architecture.
+    """
+    if sys.platform != 'darwin':
+        return [_gn_default_target_cpu()]
+
+    archs_encoded = vars.get('CMAKE_OSX_ARCHITECTURES', '')
+    archs = [x.strip() for x in archs_encoded.split('|') if x.strip()]
+    if not archs:
+        return [_gn_default_target_cpu()]
+
+    target_cpus: List[str] = []
+    for arch in archs:
+        target_cpu = __apple_arch_to_gn_cpu__.get(arch)
+        if not target_cpu:
+            raise ValueError(
+                f"Unsupported architecture in CMAKE_OSX_ARCHITECTURES: '{arch}' (supported: "
+                f"{', '.join(__apple_arch_to_gn_cpu__)})")
+        if target_cpu not in target_cpus:
+            target_cpus.append(target_cpu)
+    return target_cpus
 
 
 def _reject_unsupported_cmake_option(opt: str, var_name: str) -> None:
@@ -233,7 +316,20 @@ class GnArgs:
         else:
             raise ValueError(f"Unsupported CMAKE_BUILD_TYPE: '{cmake_build_type}'")
 
-        # target_cpu: Assume target arch is host arch (cross-compilation not supported)
+        # Crashpad's GN build compiles with debug info in all configurations on Windows,
+        # but only in debug builds elsewhere: also compile with debug info for
+        # RelWithDebInfo, so that the SDK's install can ship the handler's debug info
+        # (see cmake/debug-info.cmake)
+        if cmake_build_type == 'RelWithDebInfo' and sys.platform != 'win32':
+            args.extra_cflags.add('-g')
+
+        # On Linux, embed a build ID in each binary, so that debug info split from the
+        # handler can be matched to it reliably (as for the SDK; see cmake/compile.cmake)
+        if sys.platform.startswith('linux'):
+            args.extra_ldflags.add('-Wl,--build-id')
+
+        # target_cpu: Default to the host arch; callers that build for other
+        # architectures (see resolve_target_cpus) override this per build
         args.target_cpu = _gn_default_target_cpu()
 
         # mac_deployment_target: Initialize from CMAKE_OSX_DEPLOYMENT_TARGET
@@ -351,6 +447,9 @@ class GnArgs:
 def _depot_tools_env() -> Dict[str, str]:
     env = os.environ.copy()
     env['PATH'] = __depot_tools_root__ + os.pathsep + env['PATH']
+    # depot_tools' fetch and gclient wrappers otherwise update depot_tools to the latest
+    # upstream commit before running, replacing the pinned revision
+    env['DEPOT_TOOLS_UPDATE'] = '0'
     return env
 
 
@@ -481,15 +580,79 @@ def apply_patch(repo_root: str) -> None:
     )
 
 
-def clone_depot_tools():
-    # If needed, clone into chromium/depot_tools so we can use 'fetch' and related tools
-    # to pull down Chromium-project source repos
+def ensure_depot_tools():
+    """Ensure that depot_tools is cloned to chromium/depot_tools, checked out at
+    __depot_tools_revision__, and bootstrapped.
+
+    Since _depot_tools_env() disables depot_tools' self-update, which is also what
+    installs its CIPD packages and Python runtime, we run those bootstrap steps from the
+    pinned checkout ourselves. A stamp file records the revision that was last
+    bootstrapped, so that this only happens once per revision. Raises if the pinned
+    revision can't be checked out or bootstrapped.
+    """
     os.makedirs(__chromium_root__, exist_ok=True)
-    if not os.path.isdir(__depot_tools_root__):
+    root = __depot_tools_root__
+    pinned = __depot_tools_revision__
+    if not os.path.isdir(root):
         print('Cloning depot_tools...')
-        subprocess.check_call(['git', 'clone', 'https://chromium.googlesource.com/chromium/tools/depot_tools.git'], cwd=__chromium_root__)
-        assert os.path.isdir(__depot_tools_root__)
-    print(f'depot_tools present at: {__depot_tools_root__}')
+        subprocess.check_call(
+            ['git', 'clone', '--no-checkout', __depot_tools_url__, root])
+
+    def head() -> str:
+        return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root,
+                                       text=True).strip()
+
+    def has_commit() -> bool:
+        result = subprocess.run(['git', 'cat-file', '-e', f'{pinned}^{{commit}}'],
+                                cwd=root, capture_output=True)
+        return result.returncode == 0
+
+    # An existing clone may predate the pin. A fresh clone has no files checked out,
+    # even when its HEAD is already the pinned revision, and an interrupted checkout or
+    # local edits can leave the files out of sync with HEAD: check out the pin in
+    # either case.
+    current = subprocess.run(['git', 'rev-parse', '--verify', '-q', 'HEAD'], cwd=root,
+                             capture_output=True, text=True).stdout.strip()
+    files_match_head = subprocess.run(['git', 'diff', '--quiet', 'HEAD'], cwd=root,
+                                      capture_output=True).returncode == 0
+    if current != pinned or not files_match_head:
+        if not has_commit():
+            print(f'depot_tools revision {pinned} not present locally; fetching...')
+            subprocess.check_call(['git', 'fetch', 'origin'], cwd=root)
+            if not has_commit():
+                raise RuntimeError(
+                    f'Pinned depot_tools revision {pinned!r} could not be found after '
+                    f'fetching from origin.'
+                )
+                # Pin refers to a commit that doesn't exist upstream; can't check out
+        print(f'Checking out depot_tools at {pinned}...')
+        subprocess.check_call(['git', 'checkout', '--force', '--detach', pinned],
+                              cwd=root)
+        if head() != pinned:
+            raise RuntimeError(f'depot_tools HEAD is not at pinned revision {pinned!r}')
+            # Checkout didn't take effect; refuse to run unpinned tools
+
+    # Install depot_tools' CIPD packages and Python runtime, as update_depot_tools would
+    stamp_path = os.path.join(root, '.datadog-bootstrap-stamp')
+    try:
+        with open(stamp_path, 'r') as f:
+            bootstrapped = f.read().strip()
+    except OSError:
+        bootstrapped = ''
+    if bootstrapped != pinned:
+        print('Bootstrapping depot_tools...')
+        if sys.platform == 'win32':
+            subprocess.check_call(['cmd', '/c', 'cipd_bin_setup.bat'], cwd=root)
+            win_tools = os.path.join('bootstrap', 'win_tools.bat')
+            subprocess.check_call(['cmd', '/c', win_tools], cwd=root)
+        else:
+            subprocess.check_call(
+                ['bash', '-c', 'source ./cipd_bin_setup.sh && cipd_bin_setup && '
+                               'source ./bootstrap_python3 && bootstrap_python3'],
+                cwd=root)
+        with open(stamp_path, 'w') as f:
+            f.write(pinned)
+    print(f'depot_tools present at: {root} ({pinned})')
 
 
 def fetch_crashpad():
@@ -594,7 +757,7 @@ def _restore_pristine_source(repo_root: str, pinned: str) -> None:
     # crashpad checkout itself alone and only updates its dependencies. This runs on
     # every restore (not just when the pin changes) so that a previously interrupted
     # restore can't leave dependencies out of sync with the checked-out revision.
-    clone_depot_tools()
+    ensure_depot_tools()
     print('Syncing crashpad dependencies...')
     _run_depot_tool(['gclient', 'sync'], __crashpad_build_root__)
 
@@ -676,19 +839,103 @@ def ensure_patched_source() -> None:
     _write_patch_stamp(stamp_path, expected_stamp)
 
 
-def build_crashpad(out_dir: str, gn_args: GnArgs, num_parallel_jobs: int, source_root: str = None):
+def build_crashpad(out_dir: str, gn_args: GnArgs, num_parallel_jobs: int,
+                   source_root: str = None, targets: List[str] = None):
+    """Build Crashpad into `out_dir`: only `targets` (GN labels) if given, else all."""
     if source_root is None:
         source_root = __crashpad_repo_root__
 
-    # depot_tools and the crashpad source must be present
-    assert os.path.isdir(__depot_tools_root__)
+    # depot_tools must be at its pinned revision, and the crashpad source present
+    ensure_depot_tools()
     assert os.path.isdir(source_root)
 
     # Use gn gen to create Ninja build files
     print('Invoking GN to generate Ninja build files for crashpad...')
     _run_depot_tool(['gn', 'gen', out_dir, f'--args={str(gn_args)}'], source_root)
     print('Invoking Ninja to build crashpad...')
-    _run_depot_tool(['ninja', '-C', out_dir, '-j', str(num_parallel_jobs)], source_root)
+    ninja_args = ['ninja', '-C', out_dir, '-j', str(num_parallel_jobs)]
+    _run_depot_tool(ninja_args + (targets or []), source_root)
+
+
+def _is_up_to_date(output_path: str, input_paths: List[str]) -> bool:
+    if not os.path.isfile(output_path):
+        return False
+    output_mtime = os.path.getmtime(output_path)
+    return all(os.path.getmtime(x) <= output_mtime for x in input_paths)
+
+
+def _lipo_archs(path: str) -> Set[str]:
+    """Returns the architectures in a Mach-O binary or archive, e.g. {'arm64'}."""
+    return set(subprocess.check_output(['lipo', '-archs', path], text=True).split())
+
+
+def merge_universal_artifacts(out_dir: str, cpu_out_dirs: Dict[str, str]):
+    """Merge each per-architecture artifact into a universal binary under `out_dir`.
+
+    `cpu_out_dirs` maps each GN target_cpu to its build directory. An artifact is only
+    rewritten when one of its inputs has changed, or when it doesn't contain exactly the
+    architectures being merged, so that rebuilding an unchanged Crashpad doesn't cause
+    the SDK to be relinked.
+    """
+    gn_cpu_to_apple_arch = {cpu: arch for arch, cpu in __apple_arch_to_gn_cpu__.items()}
+    expected_archs = {gn_cpu_to_apple_arch[cpu] for cpu in cpu_out_dirs}
+    for relpath in __apple_universal_artifacts__:
+        input_paths = [os.path.join(x, relpath) for x in cpu_out_dirs.values()]
+        for input_path in input_paths:
+            if not os.path.isfile(input_path):
+                raise RuntimeError(f'Expected Crashpad build artifact not found: {input_path}')
+                # Per-architecture build is incomplete; unable to merge
+
+        # This script runs on every SDK build: rewriting an unchanged artifact would
+        # update its mtime and cause CMake to relink the SDK. A single-architecture
+        # build in the same directory writes thin artifacts to these paths, which can be
+        # newer than the per-architecture inputs, so also check the architectures.
+        output_path = os.path.join(out_dir, relpath)
+        if (_is_up_to_date(output_path, input_paths)
+                and _lipo_archs(output_path) == expected_archs):
+            continue
+
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        subprocess.check_call(['lipo', '-create', *input_paths, '-output', output_path])
+    print(f'Merged universal Crashpad artifacts into {out_dir}.')
+
+
+def build_crashpad_for_cpus(out_dir: str, gn_args: GnArgs, target_cpus: List[str],
+                            num_parallel_jobs: int, source_root: str = None,
+                            targets: List[str] = None) -> Dict[str, str]:
+    """Build Crashpad for each of `target_cpus`, returning each cpu's build directory.
+
+    `targets` is passed through to build_crashpad.
+
+    A single-architecture build uses `out_dir` directly. A multi-architecture (macOS
+    universal) build uses `<out_dir>/arch/<cpu>` for each architecture, then merges
+    the artifacts that the SDK consumes into `out_dir`.
+    """
+    if len(target_cpus) == 1:
+        build_crashpad(out_dir, replace(gn_args, target_cpu=target_cpus[0]),
+                       num_parallel_jobs, source_root, targets)
+        return {target_cpus[0]: out_dir}
+
+    cpu_out_dirs: Dict[str, str] = {}
+    for target_cpu in target_cpus:
+        cpu_out_dir = os.path.join(out_dir, 'arch', target_cpu)
+        print(f'Building crashpad for target_cpu={target_cpu}...')
+        build_crashpad(cpu_out_dir, replace(gn_args, target_cpu=target_cpu),
+                       num_parallel_jobs, source_root, targets)
+        cpu_out_dirs[target_cpu] = cpu_out_dir
+    merge_universal_artifacts(out_dir, cpu_out_dirs)
+    return cpu_out_dirs
+
+
+def run_crashpad_tests_for_host(cpu_out_dirs: Dict[str, str], source_root: str = None):
+    """Run Crashpad tests from the build whose architecture matches the host."""
+    host_cpu = _gn_default_target_cpu()
+    host_out_dir = cpu_out_dirs.get(host_cpu)
+    if host_out_dir is None:
+        print(f'Skipping crashpad tests: no build for the host architecture ({host_cpu}).')
+        return
+        # Test binaries for other architectures can't run natively on this host
+    run_crashpad_tests(host_out_dir, source_root=source_root)
 
 
 def run_crashpad_tests(out_dir: str, source_root: str = None):
@@ -738,7 +985,7 @@ def run_crashpad_tests(out_dir: str, source_root: str = None):
 
 
 def install_main(args: argparse.Namespace):
-    clone_depot_tools()
+    ensure_depot_tools()
     fetch_crashpad()
 
 
@@ -749,7 +996,7 @@ def gn_main(args: argparse.Namespace):
 def build_main(args: argparse.Namespace):
     # Seamlessly install tools and sync the crashpad repo unless instructed not to
     if not args.no_install:
-        clone_depot_tools()
+        ensure_depot_tools()
         fetch_crashpad()
 
     # Parse '-c FOO=ON -c BAR=bar' into {'FOO': 'ON', 'BAR': 'bar'}
@@ -770,12 +1017,16 @@ def build_main(args: argparse.Namespace):
     # datadog.patch applied, recovering from any previously-applied version of the patch
     ensure_patched_source()
 
-    # Use gn and ninja to produce a build of crashpad
-    build_crashpad(args.out_dir, gn_args, args.parallel)
+    # Use gn and ninja to produce a build of crashpad for each target architecture
+    target_cpus = resolve_target_cpus(cmake_vars)
+    # Build only the artifacts the SDK consumes, unless Crashpad's tests will be run
+    targets = __crashpad_sdk_targets__ if args.no_test else None
+    cpu_out_dirs = build_crashpad_for_cpus(args.out_dir, gn_args, target_cpus,
+                                           args.parallel, targets=targets)
 
     # Run crashpad tests to validate the build, unless instructed not to
     if not args.no_test:
-        run_crashpad_tests(args.out_dir)
+        run_crashpad_tests_for_host(cpu_out_dirs)
 
 
 def test_main(args: argparse.Namespace):
@@ -787,6 +1038,70 @@ def test_main(args: argparse.Namespace):
     else:
         out_dir = __default_crashpad_out_dir__
     run_crashpad_tests(out_dir, source_root=local_clone)
+
+
+def depot_tools_update_main(args: argparse.Namespace):
+    """Update __depot_tools_revision__ in this file to a new depot_tools commit.
+
+    Resolves `args.revision` (default: upstream main) to a full commit hash after
+    fetching from origin, rewrites the pin in this file, then checks out and bootstraps
+    that revision via ensure_depot_tools(). The pin is a reviewed change like any other:
+    commit the updated file once Crashpad builds with the new revision.
+    """
+    global __depot_tools_revision__
+    ensure_depot_tools()
+    root = __depot_tools_root__
+    print('Fetching depot_tools from origin...')
+    subprocess.check_call(['git', 'fetch', 'origin'], cwd=root)
+
+    revision = args.revision or 'origin/main'
+    result = subprocess.run(
+        ['git', 'rev-parse', '--verify', '-q', f'{revision}^{{commit}}'],
+        cwd=root, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(f'Could not resolve depot_tools revision {revision!r}')
+        # Not a commit in depot_tools; nothing to pin
+    new_revision = result.stdout.strip()
+
+    old_revision = __depot_tools_revision__
+    if new_revision == old_revision:
+        print(f'depot_tools is already pinned to {new_revision}.')
+        return
+
+    # Rewrite the pin in this file, requiring exactly one match so that we never write
+    # an ambiguous or partial edit
+    script_path = os.path.abspath(__file__)
+    with open(script_path, 'r', newline='') as f:
+        script = f.read()
+    # The file is read without translating line endings, so that writing it back
+    # preserves them: allow for a CRLF line ending, as in a Windows checkout
+    pattern = re.compile(r"^(__depot_tools_revision__ = ')([0-9a-f]{40})('\r?)$",
+                         re.MULTILINE)
+    script, count = pattern.subn(rf'\g<1>{new_revision}\g<3>', script)
+    if count != 1:
+        raise RuntimeError(f'Expected one __depot_tools_revision__ in {script_path}, '
+                           f'found {count}')
+        # The pin's format has changed; unable to update it safely
+    with open(script_path, 'w', newline='') as f:
+        f.write(script)
+
+    __depot_tools_revision__ = new_revision
+    ensure_depot_tools()
+
+    is_newer = subprocess.run(
+        ['git', 'merge-base', '--is-ancestor', old_revision, new_revision],
+        cwd=root).returncode == 0
+    if is_newer:
+        count = subprocess.check_output(
+            ['git', 'rev-list', '--count', f'{old_revision}..{new_revision}'],
+            cwd=root, text=True).strip()
+        detail = f'{count} newer commits'
+    else:
+        detail = 'not a descendant of the previous pin'
+    print(f'Updated the depot_tools pin from {old_revision} to {new_revision} '
+          f'({detail}).')
+    print('Review the upstream changes with:')
+    print(f'  git -C {root} log {old_revision}..{new_revision}')
 
 
 def patch_update_main(args: argparse.Namespace):
@@ -923,7 +1238,7 @@ def dev_init_main(args: argparse.Namespace):
         )
 
     # Ensure depot_tools is available
-    clone_depot_tools()
+    ensure_depot_tools()
 
     base_hash = read_pinned_revision()
     print(f'Pinned revision: {base_hash}')
@@ -1019,7 +1334,7 @@ def dev_build_main(args: argparse.Namespace):
     local_clone = os.path.abspath(args.local_clone)
 
     # depot_tools is required for gn/ninja regardless of source origin
-    clone_depot_tools()
+    ensure_depot_tools()
 
     # Parse '-c FOO=ON -c BAR=bar' into {'FOO': 'ON', 'BAR': 'bar'}
     cmake_vars: Dict[str, str] = {}
@@ -1035,10 +1350,13 @@ def dev_build_main(args: argparse.Namespace):
 
     # Build from the local clone; the datadog branch already carries the changes,
     # so there is no need to apply the patch here
-    build_crashpad(args.out_dir, gn_args, args.parallel, source_root=local_clone)
+    target_cpus = resolve_target_cpus(cmake_vars)
+    targets = __crashpad_sdk_targets__ if args.no_test else None
+    cpu_out_dirs = build_crashpad_for_cpus(args.out_dir, gn_args, target_cpus, args.parallel,
+                                           source_root=local_clone, targets=targets)
 
     if not args.no_test:
-        run_crashpad_tests(args.out_dir, source_root=local_clone)
+        run_crashpad_tests_for_host(cpu_out_dirs, source_root=local_clone)
 
 
 if __name__ == '__main__':
@@ -1075,6 +1393,17 @@ if __name__ == '__main__':
     patch_update_parser.add_argument('local_clone', help='Path to a local chromium/crashpad git clone')
     patch_update_parser.add_argument('--branch', '-b', default=None, help='Branch to diff against origin/main; defaults to the currently checked-out branch')
     patch_update_parser.set_defaults(func=patch_update_main)
+
+    # depot-tools <subcommand>
+    depot_tools_parser = subparsers.add_parser('depot-tools')
+    depot_tools_subparsers = depot_tools_parser.add_subparsers(
+        dest='depot_tools_command', required=True)
+
+    depot_tools_update_parser = depot_tools_subparsers.add_parser('update')
+    depot_tools_update_parser.add_argument(
+        '--revision', '-r', default=None,
+        help='depot_tools commit to pin; defaults to the latest upstream main commit')
+    depot_tools_update_parser.set_defaults(func=depot_tools_update_main)
 
     # dev <subcommand>
     dev_parser = subparsers.add_parser('dev')

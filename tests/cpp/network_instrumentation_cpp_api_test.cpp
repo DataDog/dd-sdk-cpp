@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -20,6 +21,19 @@ using datadog::impl::HttpHeaderWriter;
 static_assert(!std::is_default_constructible_v<HttpHeader>);
 static_assert(!std::is_constructible_v<HttpHeader, std::string_view, std::string>);
 static_assert(std::is_copy_constructible_v<HttpHeader>);
+
+static_assert(!std::is_default_constructible_v<datadog::ResourceTraceContext>);
+static_assert(!std::is_aggregate_v<datadog::ResourceTraceContext>);
+static_assert(!std::is_constructible_v<
+              datadog::ResourceTraceContext,
+              std::string,
+              std::string,
+              std::optional<std::string>,
+              double>);
+static_assert(std::is_copy_constructible_v<datadog::ResourceTraceContext>);
+static_assert(std::is_move_constructible_v<datadog::ResourceTraceContext>);
+static_assert(std::is_copy_assignable_v<datadog::ResourceTraceContext>);
+static_assert(std::is_move_assignable_v<datadog::ResourceTraceContext>);
 
 TEST_CASE("HttpHeader", "[unit][tracing][cpp-api]") {
   SECTION("M reference the original header name") {

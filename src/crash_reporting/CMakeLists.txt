@@ -1,5 +1,5 @@
-# crash_reporting: the Crash Reporting feature, which installs a crash handler (selected
-# by DD_CRASH_MODE) and processes the crash reports it writes.
+# crash_reporting: the Crash Reporting feature, which installs a crash handler (one of
+# those compiled in per DD_CRASH_MODE) and processes the crash reports it writes.
 dd_add_module(crash_reporting
     DEPENDS core
     PUBLIC_HEADERS crash_reporting
@@ -13,12 +13,26 @@ dd_add_module(crash_reporting
         datadog/impl/crash_reporting/crash_reporting.cpp
 )
 
-if(DD_CRASH_MODE STREQUAL "noop")
-    # No-op crash handler implementation requires no additional code
-    target_sources(ddsdkcpp_crash_reporting PRIVATE
-        datadog/impl/crash_reporting/handlers/noop/crash_handler_noop.cpp
+if(NOT DD_CRASH_MODE MATCHES "^(noop|inprocess|crashpad)$")
+    message(FATAL_ERROR "Invalid DD_CRASH_MODE: ${DD_CRASH_MODE}. Must be 'noop', 'inprocess', or 'crashpad'")
+endif()
+
+# Crash handler modes are additive: noop builds only the no-op handler, inprocess adds
+# the in-process handler, and crashpad adds the Crashpad handler on top of both. Which
+# compiled-in handler is used is decided at runtime, from the handlers that the
+# application enables in its CrashReportingConfig (see crash_handler_init.cpp).
+#
+# The no-op handler is always compiled: it's installed when no handler is enabled, or
+# when the selected handler fails to initialize.
+target_sources(ddsdkcpp_crash_reporting PRIVATE
+    datadog/impl/crash_reporting/handlers/noop/crash_handler_noop.cpp
+)
+
+if(DD_CRASH_MODE STREQUAL "inprocess" OR DD_CRASH_MODE STREQUAL "crashpad")
+    target_compile_definitions(ddsdkcpp_crash_reporting PRIVATE
+        WITH_DATADOG_INPROCESS_CRASH_HANDLER=1
     )
-elseif(DD_CRASH_MODE STREQUAL "inprocess")
+
     # In-process crash handler needs to write binary crash report files
     target_sources(ddsdkcpp_crash_reporting PRIVATE
         datadog/impl/crash_reporting/data/crash_context_write.cpp
@@ -43,7 +57,19 @@ elseif(DD_CRASH_MODE STREQUAL "inprocess")
     else()
         message(FATAL_ERROR "In-process crash handler not supported on this platform")
     endif()
-elseif(DD_CRASH_MODE STREQUAL "crashpad")
+endif()
+
+if(DD_CRASH_MODE STREQUAL "crashpad")
+    target_compile_definitions(ddsdkcpp_crash_reporting PRIVATE
+        WITH_DATADOG_CRASHPAD_CRASH_HANDLER=1
+    )
+
+    # Before selecting Crashpad, the SDK checks whether the app runs in the macOS App
+    # Sandbox, which requires the Security framework
+    if(APPLE)
+        target_link_libraries(ddsdkcpp_crash_reporting PRIVATE "-framework Security")
+    endif()
+
     # If building with crashpad support, integrate crashpad as a dependency: this
     # adds an ExternalProject target that will build crashpad, then adds the
     # resulting static lib as a dependency for this module. To ensure binary-compatible
@@ -54,6 +80,4 @@ elseif(DD_CRASH_MODE STREQUAL "crashpad")
         datadog/impl/crash_reporting/handlers/crashpad/crash_handler_crashpad.cpp
         datadog/impl/crash_reporting/handlers/crashpad/view_event_fit.cpp
     )
-else()
-    message(FATAL_ERROR "Invalid DD_CRASH_MODE: ${DD_CRASH_MODE}. Must be 'noop', 'inprocess', or 'crashpad'")
 endif()

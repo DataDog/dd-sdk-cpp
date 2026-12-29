@@ -30,6 +30,10 @@ else()
     set(DD_LINK_OPTIONS_ENCODED "")
 endif()
 
+# For macOS universal builds, the bootstrap script builds Crashpad once per architecture
+# and merges the results with lipo. Encode the list the same way.
+string(REPLACE ";" "|" CRASHPAD_OSX_ARCHITECTURES_ENCODED "${CMAKE_OSX_ARCHITECTURES}")
+
 # Our bootstrap script requires Python3: any interpreter version will do, since we don't
 # require any pip packages, and since the crashpad build itself will use the python
 # interpreter bundled with depot_tools
@@ -162,6 +166,7 @@ ExternalProject_Add(crashpad_external
         -c CMAKE_CXX_STANDARD=${CMAKE_CXX_STANDARD}
         -c CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
         -c CMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}
+        -c CMAKE_OSX_ARCHITECTURES=${CRASHPAD_OSX_ARCHITECTURES_ENCODED}
         -c MSVC_RUNTIME_LIBRARY=${CRASHPAD_MSVC_RUNTIME_LIBRARY}
         -c DD_COMPILE_OPTIONS=${DD_COMPILE_OPTIONS_ENCODED}
         -c DD_LINK_OPTIONS=${DD_LINK_OPTIONS_ENCODED}
@@ -247,6 +252,17 @@ if(APPLE)
     list(APPEND CRASHPAD_CLIENT_LINK_LIBRARIES "-lbsm")
 endif()
 
+# Record the client library and the static libraries it depends on, so that a static
+# build of the SDK can merge them into its own library when installed (see
+# src/CMakeLists.txt)
+set_property(GLOBAL PROPERTY CRASHPAD_STATIC_LIBRARIES
+    ${CRASHPAD_CLIENT_LIB_PATH}
+    ${CRASHPAD_COMMON_LIB_PATH}
+    ${CRASHPAD_UTIL_LIB_PATH}
+    ${CRASHPAD_MIG_OUTPUT_LIB_PATH}
+    ${CRASHPAD_BASE_LIB_PATH}
+)
+
 # Create an IMPORTED CMake target for the client library: depending on crashpad::client
 # via target_link_libraries will ensure that the target links against libclient.a and
 # all its linker dependencies
@@ -288,18 +304,15 @@ if(DD_BUILD_INSTALL)
     # Crashpad headers don't need to be distributed in include/, as they're only used
     # internally within the implementation layer of the SDK
 
-    # Crashpad static libs should be distributed in lib/, as an application that links
-    # against Datadog::sdk will be linked against crashpad::client transitively
-    install(FILES ${CRASHPAD_CLIENT_LIB_PATH} DESTINATION ${CMAKE_INSTALL_LIBDIR})
-    install(FILES ${CRASHPAD_COMMON_LIB_PATH} DESTINATION ${CMAKE_INSTALL_LIBDIR})
-    install(FILES ${CRASHPAD_UTIL_LIB_PATH} DESTINATION ${CMAKE_INSTALL_LIBDIR})
-    install(FILES ${CRASHPAD_BASE_LIB_PATH} DESTINATION ${CMAKE_INSTALL_LIBDIR})
-    if(APPLE)
-        install(FILES ${CRASHPAD_MIG_OUTPUT_LIB_PATH} DESTINATION ${CMAKE_INSTALL_LIBDIR})
-    endif()
-
-    # The Crashpad handler executable should be distributed in bin/
+    # The Crashpad handler executable should be distributed in bin/, along with its
+    # debug info (see debug-info.cmake). On Windows, the linker names the handler's PDB
+    # after the executable.
     install(PROGRAMS ${CRASHPAD_HANDLER_EXE_PATH} DESTINATION bin)
+    include(${DD_SDK_ROOT_DIR}/cmake/debug-info.cmake)
+    install_binary_debug_info(${CRASHPAD_HANDLER_EXE_PATH}
+        ${CRASHPAD_BUILD_DIR}/crashpad_handler.pdb
+        bin
+    )
 
     # Distribute license texts for Crashpad and the third-party code it builds in:
     # mini_chromium everywhere, lss on Linux, and on Windows, an embedded zlib (other

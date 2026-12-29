@@ -17,7 +17,14 @@ from typing import Callable, List, Dict, Optional
 from lib.proxy import ProxyServer
 from lib.repl import ReplProcess, __repo_root__, _next_sdk_id
 
+# Crash modes in additive order: each mode compiles in the crash handlers of the modes
+# before it, so a test that requires a mode also runs in builds of every later mode
 VALID_CRASH_MODES = ('noop', 'inprocess', 'crashpad')
+
+
+def crash_mode_includes(build_crash_mode: str, required_crash_mode: str) -> bool:
+    """Returns whether a build with `build_crash_mode` compiles in the handlers of `required_crash_mode`."""
+    return VALID_CRASH_MODES.index(build_crash_mode) >= VALID_CRASH_MODES.index(required_crash_mode)
 
 
 @dataclass
@@ -51,16 +58,27 @@ class TestContext:
         self._crash_mode = crash_mode
         self._repls: List[ReplProcess] = []
 
-    def spawn_repl(self) -> ReplProcess:
+    @property
+    def crash_mode(self) -> str:
+        """The crash mode that the repl was compiled with."""
+        return self._crash_mode
+
+    def spawn_repl(self, abort_on_warning: bool = True) -> ReplProcess:
         """
         Spawns a new repl process configured with the test's shared storage directory
         and the proxy endpoint. The process is ready to receive commands via `run()`.
+
+        The repl aborts on any SDK error, and, unless `abort_on_warning` is False, on any
+        SDK warning.
         """
         sdk_id = _next_sdk_id()
         args = [
             self._repl_binary_path,
             '--abort-on-error',
-            '--abort-on-warning',
+        ]
+        if abort_on_warning:
+            args.append('--abort-on-warning')
+        args += [
             f'--custom-endpoint-url={self._proxy_url}/sdk-{sdk_id}',
             f'--application-storage-path={self.storage.path}',
         ]
@@ -98,12 +116,13 @@ AsyncTestFunc = Callable[[TestContext], None]
 class Test:
     name: str
     func: AsyncTestFunc
-    required_crash_mode: Optional[str]  # None means runs under all crash modes
+    required_crash_mode: Optional[str]  # Minimum crash mode; None means runs under all
     requires_unsanitized: bool  # True if sanitizers would intercept the test's crash
 
     def get_skip_reason(self, crash_mode: str, sanitized: bool) -> Optional[str]:
-        if self.required_crash_mode is not None and self.required_crash_mode != crash_mode:
-            return 'requires crash-mode=%s' % self.required_crash_mode
+        if self.required_crash_mode is not None and not crash_mode_includes(crash_mode, self.required_crash_mode):
+            qualifying_modes = [m for m in VALID_CRASH_MODES if crash_mode_includes(m, self.required_crash_mode)]
+            return 'requires crash-mode=%s' % ' or '.join(qualifying_modes)
         if self.requires_unsanitized and sanitized:
             return 'requires a build without sanitizers'
         return None

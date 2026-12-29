@@ -35,11 +35,24 @@ TEST_CASE("InsecureRandomGenerator", "[unit][random]") {
     }
   }
 
+  SECTION("M generate floating-point values within the configured half-open range") {
+    constexpr double MINIMUM = 10.25;
+    constexpr double MAXIMUM = 10.75;
+
+    InsecureRandomGenerator<double> generator(MINIMUM, MAXIMUM);
+
+    for (std::size_t iteration = 0; iteration < 1000; ++iteration) {
+      const double value = generator.NextValue();
+      REQUIRE(value >= MINIMUM);
+      REQUIRE(value < MAXIMUM);
+    }
+  }
+
   SECTION("M generate varied values") {
     constexpr std::size_t RUN_COUNT = 1000;
     constexpr std::size_t MINIMUM_UNIQUE_VALUES = RUN_COUNT * 95 / 100;
 
-    InsecureRandomUInt64Generator generator;
+    InsecureRandomUInt64Generator generator(0, UINT64_MAX);
     std::unordered_set<uint64_t> values;
     for (std::size_t iteration = 0; iteration < RUN_COUNT; ++iteration) {
       values.insert(generator.NextValue());

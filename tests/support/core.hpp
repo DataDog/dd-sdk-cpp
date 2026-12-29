@@ -8,9 +8,14 @@
 
 #include <limits>
 #include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "datadog/core.h"
 #include "datadog/core.hpp"
+#include "datadog/network_instrumentation.hpp"
 
 #include "datadog/c/core_glue.hpp"
 #include "datadog/impl/core/core.hpp"
@@ -19,7 +24,9 @@
 #include "mock/clock.hpp"
 #include "mock/filesystem.hpp"
 #include "mock/http_client.hpp"
+#include "mock/span_id_generator.hpp"
 #include "mock/system_info.hpp"
+#include "mock/trace_id_generator.hpp"
 #include "support/diagnostics.hpp"
 
 using namespace datadog;
@@ -71,13 +78,36 @@ struct CoreTestHarness {
         fs(in_fs),
         client(in_client) {}
 
+  static const std::optional<FirstPartyHosts>& GetFirstPartyHosts(
+      const CoreConfig& config
+  ) {
+    return config.first_party_hosts;
+  }
+
+  static const std::vector<FirstPartyHost>& GetFirstPartyHostEntries(
+      const FirstPartyHosts& hosts
+  ) {
+    return hosts._hosts;
+  }
+
+  static ResourceTraceContext CreateResourceTraceContext(
+      std::string trace_id,
+      std::string span_id,
+      std::optional<std::string> parent_span_id,
+      double rule_psr
+  ) {
+    return ResourceTraceContext(
+        std::move(trace_id), std::move(span_id), std::move(parent_span_id), rule_psr
+    );
+  }
+
   static CoreTestHarness Init(
       CoreConfig config,
       TrackingConsent tracking_consent = TrackingConsent::Granted,
       bool flush_http_requests = true
   ) {
     // Create mock implementations of required core subsystems
-    auto _clock = std::make_unique<MockClock>();
+    auto _clock = std::make_shared<MockClock>();
     auto _fs = std::make_unique<MockFilesystem>();
     auto _http = std::make_unique<MockHttpSubsystem>();
     auto _system_info = std::make_unique<MockSystemInfo>();
@@ -100,7 +130,12 @@ struct CoreTestHarness {
         config,
         tracking_consent,
         impl::CoreSubsystems(
-            std::move(_clock), std::move(_fs), std::move(_http), std::move(_system_info)
+            std::move(_clock),
+            std::move(_fs),
+            std::move(_http),
+            std::move(_system_info),
+            std::make_shared<MockTraceIDGenerator>(),
+            std::make_shared<MockSpanIDGenerator>()
         )
     );
 

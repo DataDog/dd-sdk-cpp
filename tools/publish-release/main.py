@@ -7,6 +7,7 @@
 import re
 import os
 import sys
+import hashlib
 import argparse
 import subprocess
 from pathlib import Path
@@ -47,6 +48,22 @@ def read_changelog_section(version: str) -> str:
     rest = text[m.end():]
     next_h2 = re.search(r'^## ', rest, re.MULTILINE)
     return rest[:next_h2.start()].strip() if next_h2 else rest.strip()
+
+
+def write_checksum_file(archive_path: str) -> str:
+    """
+    Writes the SHA-256 digest of an archive to a file alongside it, named for the
+    archive with '.sha256' appended, in the format that `sha256sum --check` reads: the
+    hex digest, two spaces, and the archive's filename. Returns the path to that file.
+    """
+    digest = hashlib.sha256()
+    with open(archive_path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    checksum_path = f"{archive_path}.sha256"
+    with open(checksum_path, "w", newline="\n") as f:
+        f.write(f"{digest.hexdigest()}  {os.path.basename(archive_path)}\n")
+    return checksum_path
 
 
 def main():
@@ -118,6 +135,10 @@ def main():
         raise RuntimeError(f"Could not find a merged PR from release/{sdk_version} into main")
     release_pr_number = int(release_pr_number_str)
 
+    # Publish a checksum file alongside each archive, so that consumers that download
+    # an archive (e.g. in an SDK build script) can verify it
+    checksum_files = [write_checksum_file(archive) for archive in args.archives]
+
     # Use the gh CLI (authenticated via GITHUB_TOKEN) to create a new release at the
     # commit from which these artifacts where built: this implicitly creates a tag at
     # the same revision, and it uploads all provided files as artifacts
@@ -127,7 +148,8 @@ def main():
         "--target", head_sha,
         "--title", sdk_version,
         "--notes", release_notes,
-        *args.archives
+        *args.archives,
+        *checksum_files
     )
 
     # Now that the release is complete, we want to merge from `main` to `develop`,

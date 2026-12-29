@@ -20,6 +20,10 @@
 #include "datadog/impl/core/storage/filesystem_wrapper.hpp"
 #include "datadog/impl/core/storage/util.hpp"
 #include "datadog/impl/core/storage_thread.hpp"
+#include "datadog/impl/core/tracing/network_adapter.hpp"
+#include "datadog/impl/core/tracing/network_adapter_state.hpp"
+#include "datadog/impl/core/tracing/span_id_generator.hpp"
+#include "datadog/impl/core/tracing/trace_id_generator.hpp"
 #include "datadog/impl/core/types.hpp"
 #include "datadog/impl/types/assert.hpp"
 #include "datadog/impl/types/attribute/merge.hpp"
@@ -106,7 +110,7 @@ static UUID _resolve_or_create_anonymous_id(
 
 std::optional<CoreSubsystems> CoreSubsystems::Init(const DiagnosticLogger& logger) {
   // Prepare a wrapper object that can read from the system clock
-  std::unique_ptr<platform::IClock> clock = platform::Clock::Init();
+  std::shared_ptr<platform::IClock> clock = platform::Clock::Init();
   if (!clock) {
     logger.Error("Failed to initialize IClock");
     return std::nullopt;
@@ -131,9 +135,17 @@ std::optional<CoreSubsystems> CoreSubsystems::Init(const DiagnosticLogger& logge
   std::unique_ptr<platform::ISystemInfo> system_info =
       platform::SystemInfo::Init(logger);
 
+  auto trace_id_generator = std::make_shared<DefaultTraceIDGenerator>(clock);
+  auto span_id_generator = std::make_shared<DefaultSpanIDGenerator>();
+
   // Return our newly-created subsystems, to be transferred into the Core
   return CoreSubsystems(
-      std::move(clock), std::move(fs), std::move(http), std::move(system_info)
+      std::move(clock),
+      std::move(fs),
+      std::move(http),
+      std::move(system_info),
+      std::move(trace_id_generator),
+      std::move(span_id_generator)
   );
 }
 
@@ -158,10 +170,22 @@ Core::Core(
               CoreContext(_immutable_context, _tracking_consent)
           )
       ),
+      _network_adapter_state(
+          std::make_shared<NetworkAdapterState>(
+              false, false, _tracking_consent, std::string{}, std::string{}
+          )
+      ),
       _subsystems(std::move(subsystems)) {
   DATADOG_ASSERT(_subsystems.fs, "Core created with no filesystem interface");
   DATADOG_ASSERT(_subsystems.http, "Core created with no HTTP subsystem");
   DATADOG_ASSERT(_subsystems.system_info, "Core created with no system info subsystem");
+
+  DATADOG_ASSERT(
+      _subsystems.trace_id_generator, "Core created with no trace ID generator"
+  );
+  DATADOG_ASSERT(
+      _subsystems.span_id_generator, "Core created with no span ID generator"
+  );
 
   _features.reserve(16);
 }
@@ -215,11 +239,29 @@ std::unique_ptr<Core> Core::Create(
   return core;
 }
 
+std::shared_ptr<NetworkAdapter> Core::CreateNetworkAdapter(
+    TraceInjectionPolicy policy,
+    float sample_rate,
+    std::optional<FirstPartyHosts> custom_first_party_hosts
+) {
+  return std::make_shared<NetworkAdapter>(
+      policy,
+      sample_rate,
+      _config.first_party_hosts,
+      std::move(custom_first_party_hosts),
+      _network_adapter_state,
+      _diagnostic_logger,
+      _subsystems.trace_id_generator,
+      _subsystems.span_id_generator
+  );
+}
+
 void Core::SetTrackingConsent(TrackingConsent value) {
   if (_tracking_consent != value) {
     // Store the updated consent value, which we use to initialize storage-thread state
     // on core start
     _tracking_consent = value;
+    _network_adapter_state->SetTrackingConsent(value);
 
     // If we're already started, send a message to the storage thread so it can handle
     // the state change
@@ -262,10 +304,13 @@ void Core::SetUserInfo(
       extra.GetType() == ValueType::Object ? extra : Attribute::Object(0)
   };
 
-  // Enqueue a context-thread callback that will write our UserInfo value into the
-  // CoreContext, moving the value in the process
-  UpdateContext([user_info = std::move(user_info)](CoreContext& ctx) mutable {
-    ctx.user_info = std::move(user_info);
+  // Updates the network adapter state synchronously, and enqueues a context-thread
+  // callback that will write our UserInfo value into the CoreContext, moving the value
+  // in the process
+  _network_adapter_state->SetUserId(id, [this, &user_info]() {
+    UpdateContext([user_info = std::move(user_info)](CoreContext& ctx) mutable {
+      ctx.user_info = std::move(user_info);
+    });
   });
 }
 
@@ -286,21 +331,31 @@ void Core::AddUserExtraInfo(const Attribute& extra) {
 }
 
 void Core::ClearUserInfo() {
-  // Enqueue a context-thread callback that will reset CoreContext::user_info to its
-  // initial set of empty values
-  UpdateContext([](CoreContext& ctx) { ctx.user_info = UserInfo{}; });
+  // Updates the network adapter state synchronously, and enqueues a context-thread
+  // callback that will reset CoreContext::user_info to its initial set of empty values
+  _network_adapter_state->SetUserId("", [this]() {
+    UpdateContext([](CoreContext& ctx) { ctx.user_info = UserInfo{}; });
+  });
 }
 
 void Core::SetAccountInfo(
     std::string_view id, std::string_view name, const Attribute& extra
 ) {
+  // Construct an AccountInfo value to hold copies of all the application-provided
+  // values, preemptively rejecting any non-object value supplied as extra attributes
   AccountInfo account_info{
       std::string{id},
       std::string{name},
       extra.GetType() == ValueType::Object ? extra : Attribute::Object(0)
   };
-  UpdateContext([account_info = std::move(account_info)](CoreContext& ctx) mutable {
-    ctx.account_info = std::move(account_info);
+
+  // Updates the network adapter state synchronously, and enqueues a context-thread
+  // callback that will write our AccountInfo value into the CoreContext, moving the
+  // value in the process
+  _network_adapter_state->SetAccountId(id, [this, &account_info]() {
+    UpdateContext([account_info = std::move(account_info)](CoreContext& ctx) mutable {
+      ctx.account_info = std::move(account_info);
+    });
   });
 }
 
@@ -316,7 +371,12 @@ void Core::AddAccountExtraInfo(const Attribute& extra) {
 }
 
 void Core::ClearAccountInfo() {
-  UpdateContext([](CoreContext& ctx) { ctx.account_info = AccountInfo{}; });
+  // Updates the network adapter state synchronously, and enqueues a context-thread
+  // callback that will reset CoreContext::account_info to its initial set of empty
+  // values
+  _network_adapter_state->SetAccountId("", [this]() {
+    UpdateContext([](CoreContext& ctx) { ctx.account_info = AccountInfo{}; });
+  });
 }
 
 bool Core::Init() {
@@ -669,6 +729,8 @@ bool Core::Start() {
       MessagingThreadMain, std::ref(_diagnostic_logger), std::ref(*_message_bus)
   );
 
+  _network_adapter_state->SetIsRunning(true);
+
   return true;
 }
 
@@ -677,6 +739,7 @@ void Core::Stop() {
   if (_state != CoreState::Started) {
     return;
   }
+  _network_adapter_state->SetIsRunning(false);
   _diagnostic_logger.Debug("Beginning Core shutdown");
 
   // If we were previously started, all background threads should be running
@@ -889,5 +952,9 @@ std::string_view Core::GetClientToken() const {
 const ImmutableContext& Core::GetImmutableContext() const { return _immutable_context; }
 
 const DiagnosticLogger& Core::GetDiagnosticLogger() const { return _diagnostic_logger; }
+
+std::weak_ptr<SamplingDecisionProvider> Core::GetSamplingDecisionProvider() const {
+  return _network_adapter_state;
+}
 
 }  // namespace datadog::impl

@@ -6,9 +6,17 @@
 
 #include "datadog/impl/core/tracing/span_id_generator.hpp"
 
+#include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <cstdint>
+#include <memory>
+#include <string>
 #include <unordered_set>
+#include <vector>
+
+#include "mock/span_id_generator.hpp"
+#include "support/threading.hpp"
 
 using namespace datadog::impl;
 
@@ -33,6 +41,40 @@ TEST_CASE("DefaultSpanIDGenerator", "[unit][tracing]") {
     for (const auto& value : values) {
       const uint64_t numeric_value = std::stoull(value, nullptr, 16);
       REQUIRE(numeric_value <= INT64_MAX);
+    }
+  }
+}
+
+TEST_CASE("SpanID generators concurrency", "[unit][tracing]") {
+  const bool use_mock = GENERATE(false, true);
+  std::shared_ptr<ISpanIDGenerator> generator;
+  if (use_mock) {
+    generator = std::make_shared<MockSpanIDGenerator>();
+  } else {
+    generator = std::make_shared<DefaultSpanIDGenerator>();
+  }
+  std::array<std::vector<SpanID>, 4> results;
+  auto threads = RunParallel(results.size(), [&](size_t thread_index) {
+    auto& ids = results[thread_index];
+    ids.reserve(1000);
+    for (size_t i = 0; i < 1000; ++i) {
+      ids.push_back(generator->Generate());
+    }
+  });
+  for (auto& thread : threads) thread.join();
+
+  std::unordered_set<std::string> values;
+  for (const auto& ids : results) {
+    REQUIRE(ids.size() == 1000);
+    for (const auto& id : ids) {
+      REQUIRE(id.IsValid());
+      REQUIRE(std::stoull(id.ToDecimalString()) <= INT64_MAX);
+      REQUIRE(values.insert(id.ToHexString()).second);
+      if (use_mock) {
+        const auto numeric_value = std::stoull(id.ToDecimalString());
+        REQUIRE(numeric_value >= 100);
+        REQUIRE(numeric_value < 4100);
+      }
     }
   }
 }

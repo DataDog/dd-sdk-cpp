@@ -9,6 +9,7 @@ Utility code for running the dd-sdk-cpp repl process.
 import os
 import sys
 import struct
+import platform
 import asyncio
 import threading
 import subprocess
@@ -67,8 +68,9 @@ def check_repl_binary(explicit_path: str | None = None) -> str:
 
 def repl_arch(repl_binary_path: str) -> str:
     """
-    Returns the CPU architecture of the compiled repl binary as reported by the SDK
-    (i.e. matching DATADOG_BUILD_ARCH): 'x86', 'x64', or 'arm64'.
+    Returns the CPU architecture of the repl as reported in crash events (i.e. matching
+    DATADOG_BUILD_ARCH): 'x86', 'x64', or 'arm64'. For a universal macOS binary, this
+    is the architecture of the slice that runs on the host.
 
     Reads the binary's file header directly so that the result reflects the actual
     compiled target, not the host machine running the tests.
@@ -105,6 +107,41 @@ def repl_arch(repl_binary_path: str) -> str:
             return 'arm64'
         else:
             raise ValueError(f'unrecognised Mach-O cputype: 0x{cputype:08X}')
+
+    # Universal (fat) Mach-O (macOS): a big-endian header listing one slice per
+    # architecture; the OS runs the slice that matches the host's native architecture,
+    # since tests launch the repl directly.
+    #
+    #   offset  size  field
+    #   0       4     magic      0xCAFEBABE
+    #   4       4     nfat_arch  number of fat_arch entries that follow
+    #   8       20    fat_arch[0]: cputype, cpusubtype, offset, size, align (4 bytes each)
+    #   28      20    fat_arch[1]: ...
+    #
+    #   e.g. an arm64 + x86_64 repl: CA FE BA BE | 00 00 00 02 |
+    #        01 00 00 07 ... (x86_64) | 01 00 00 0C ... (arm64)
+    if magic == b'\xca\xfe\xba\xbe':
+        with open(repl_binary_path, 'rb') as f:
+            f.seek(4)
+            nfat_arch = struct.unpack('>I', f.read(4))[0]
+            if nfat_arch == 0 or nfat_arch > 16:
+                raise ValueError(f'unexpected fat Mach-O slice count: {nfat_arch}')
+                # Not a plausible universal binary; unable to parse
+            slice_archs = []
+            for _ in range(nfat_arch):
+                cputype = struct.unpack('>I', f.read(4))[0]
+                f.seek(16, os.SEEK_CUR)  # cpusubtype, offset, size, align
+                if cputype == 0x01000007:
+                    slice_archs.append('x64')
+                elif cputype == 0x0100000C:
+                    slice_archs.append('arm64')
+        host_arch = {'x86_64': 'x64', 'arm64': 'arm64'}.get(platform.machine())
+        if host_arch not in slice_archs:
+            raise ValueError(
+                f'universal binary has no slice for host arch {platform.machine()}: '
+                f'{slice_archs}')
+            # The OS can't run this binary natively; unable to infer its arch
+        return host_arch
 
     # PE (Windows): magic = 'M' 'Z'
     if magic[:2] == b'MZ':

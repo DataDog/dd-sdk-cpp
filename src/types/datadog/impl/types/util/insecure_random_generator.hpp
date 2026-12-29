@@ -9,30 +9,27 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <random>
 #include <stdexcept>
+#include <type_traits>
 
 #include "datadog/impl/types/assert.hpp"
 
 namespace datadog::impl {
 
 /**
- * Generates uniformly distributed random integer values.
+ * Generates uniformly distributed random integer or floating-point values.
  *
  * This generator is not cryptographically secure. It must not be used to generate
  * secrets, security tokens, cryptographic nonces, or other security-sensitive values.
  *
- * @tparam IntType An integer type supported by `std::uniform_int_distribution`.
- * Using any other type results in undefined behavior.
+ * @tparam NumberType An integer or floating-point type supported by the standard
+ * random distributions. Using any other type results in undefined behavior.
  */
-template <typename IntType>
+template <typename NumberType>
 class InsecureRandomGenerator final {
  public:
-  explicit InsecureRandomGenerator(
-      IntType minimum = std::numeric_limits<IntType>::min(),
-      IntType maximum = std::numeric_limits<IntType>::max()
-  )
+  explicit InsecureRandomGenerator(NumberType minimum, NumberType maximum)
       : _engine(CreateEngine()), _distribution(CreateDistribution(minimum, maximum)) {}
 
   InsecureRandomGenerator(const InsecureRandomGenerator&) = delete;
@@ -41,10 +38,15 @@ class InsecureRandomGenerator final {
   InsecureRandomGenerator& operator=(InsecureRandomGenerator&&) = delete;
   ~InsecureRandomGenerator() = default;
 
-  /** Generate the next value within the configured inclusive range. */
-  IntType NextValue() { return _distribution(_engine); }
+  /** Generate the next value within the configured range. */
+  NumberType NextValue() { return _distribution(_engine); }
 
  private:
+  using Distribution = std::conditional_t<
+      std::is_floating_point_v<NumberType>,
+      std::uniform_real_distribution<NumberType>,
+      std::uniform_int_distribution<NumberType>>;
+
   static std::mt19937_64 CreateEngine() {
     constexpr std::size_t SEED_WORD_COUNT = 4;
 
@@ -58,18 +60,17 @@ class InsecureRandomGenerator final {
     return std::mt19937_64(seed);
   }
 
-  static std::uniform_int_distribution<IntType> CreateDistribution(
-      IntType minimum, IntType maximum
-  ) {
+  static Distribution CreateDistribution(NumberType minimum, NumberType maximum) {
     DATADOG_ASSERT(minimum <= maximum, "minimum random value must not exceed maximum");
 
-    return std::uniform_int_distribution<IntType>(minimum, maximum);
+    return Distribution(minimum, maximum);
   }
 
   std::mt19937_64 _engine;
-  std::uniform_int_distribution<IntType> _distribution;
+  Distribution _distribution;
 };
 
 using InsecureRandomUInt64Generator = InsecureRandomGenerator<uint64_t>;
+using InsecureRandomDoubleGenerator = InsecureRandomGenerator<double>;
 
 }  // namespace datadog::impl

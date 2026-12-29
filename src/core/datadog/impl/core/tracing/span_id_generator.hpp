@@ -7,11 +7,15 @@
 #pragma once
 
 #include "datadog/impl/types/tracing/span_id.hpp"
-#include "datadog/impl/types/util/insecure_random_generator.hpp"
 
 namespace datadog::impl {
 
-/** Interface for a SpanID generator. */
+/**
+ * Interface for a SpanID generator.
+ *
+ * Implementations must be thread-safe, `Generate()` can be called from multiple threads
+ * simultaneously.
+ */
 class ISpanIDGenerator {
  public:
   virtual ~ISpanIDGenerator() = default;
@@ -39,9 +43,6 @@ class DefaultSpanIDGenerator final : public ISpanIDGenerator {
 
   /** Generate a random SpanID. */
   SpanID Generate() override;
-
- private:
-  InsecureRandomUInt64Generator _random_generator;
 };
 
 }  // namespace datadog::impl
