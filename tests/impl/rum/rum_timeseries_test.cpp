@@ -111,14 +111,15 @@ struct Fixture final {
 }  // namespace
 
 TEST_CASE("Rum timeseries configuration", "[unit][rum][timeseries]") {
-  SECTION("M create no collector W timeseries are not configured") {
+  SECTION("M create no collector or scheduler W timeseries are not configured") {
     Fixture f{RumConfig(APPLICATION_ID)};
     f.Start();
 
     CHECK(f.Collector() == nullptr);
+    CHECK_FALSE(RumTestAccess::HasScheduler(*f.rum));
   }
 
-  SECTION("M create no collector W the configuration has no type") {
+  SECTION("M create no collector or scheduler W the configuration has no type") {
     Fixture f(
         RumConfig(APPLICATION_ID)
             .SetTimeseriesConfiguration(TimeseriesConfiguration(true).SetTypes({}))
@@ -126,6 +127,18 @@ TEST_CASE("Rum timeseries configuration", "[unit][rum][timeseries]") {
     f.Start();
 
     CHECK(f.Collector() == nullptr);
+    CHECK_FALSE(RumTestAccess::HasScheduler(*f.rum));
+  }
+
+  SECTION("M own a scheduler only while the SDK runs W timeseries are enabled") {
+    Fixture f(TimeseriesRumConfig(true));
+    CHECK_FALSE(RumTestAccess::HasScheduler(*f.rum));
+
+    f.Start();
+    CHECK(RumTestAccess::HasScheduler(*f.rum));
+
+    f.Stop();
+    CHECK_FALSE(RumTestAccess::HasScheduler(*f.rum));
   }
 
   SECTION("M follow the state reported before the SDK starts") {

@@ -61,6 +61,11 @@ struct RumTestAccess {
     return rum._timeseries_collector;
   }
 
+  /** Whether RUM owns a scheduler, and so its thread. */
+  static bool HasScheduler(const datadog::impl::Rum& rum) {
+    return rum._vital_scheduler != nullptr;
+  }
+
   /**
    * Whether a timeseries data point was buffered for `session_id`; false if timeseries
    * are disabled.

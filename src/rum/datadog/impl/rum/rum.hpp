@@ -319,8 +319,8 @@ class Rum final : public Feature {
   std::string _request_headers;
 
   // Runs periodic RUM vitals sampling (e.g. CPU, memory); alive between Start() and
-  // Stop(). Declared last so it is destroyed first: ~Scheduler waits for a run in
-  // progress, which may still use the members above
+  // Stop(). Null if timeseries are disabled. Declared last so it is destroyed first:
+  // ~Scheduler waits for a run in progress, which may still use the members above
   std::unique_ptr<Scheduler> _vital_scheduler;
 };
 
