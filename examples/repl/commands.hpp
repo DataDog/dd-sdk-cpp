@@ -64,6 +64,8 @@ CommandResult HandleAddRumAttribute(State& state, const CommandInput& args);
 CommandResult HandleAddViewAttribute(State& state, const CommandInput& args);
 CommandResult HandleAddFeatureFlagEvaluation(State& state, const CommandInput& args);
 CommandResult HandleAddFeatureFlagEvaluations(State& state, const CommandInput& args);
+CommandResult HandleEnterForeground(State& state, const CommandInput& args);
+CommandResult HandleEnterBackground(State& state, const CommandInput& args);
 CommandResult HandleStopSession(State& state, const CommandInput& args);
 CommandResult HandleStartView(State& state, const CommandInput& args);
 CommandResult HandleStopView(State& state, const CommandInput& args);

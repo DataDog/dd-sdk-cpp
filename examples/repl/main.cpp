@@ -139,6 +139,12 @@ CommandResult Handle(State& state, const CommandInput& input) {
   if (input.Peek() == "add-feature-flag-evaluations") {
     return HandleAddFeatureFlagEvaluations(state, input.Shift());
   }
+  if (input.Peek() == "enter-foreground") {
+    return HandleEnterForeground(state, input.Shift());
+  }
+  if (input.Peek() == "enter-background") {
+    return HandleEnterBackground(state, input.Shift());
+  }
   if (input.Peek() == "stop-session") {
     return HandleStopSession(state, input.Shift());
   }

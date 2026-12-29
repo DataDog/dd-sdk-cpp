@@ -9,7 +9,6 @@
 #include <array>
 #include <fstream>
 #include <memory>
-#include <string>
 
 #include "datadog.hpp"
 
@@ -53,8 +52,6 @@ struct State {
 
   // Rum API
   std::shared_ptr<datadog::Rum> rum;
-  // Key of the view started last; empty once it's stopped
-  std::string active_view_key;
 
   // Crash Reporting API
   std::shared_ptr<datadog::CrashReporting> crash_reporting;

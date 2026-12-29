@@ -24,12 +24,14 @@ async def main(t: TestContext):
         register-rum
         start-core
         start-view home
+        enter-foreground
         start-cpu-load
         start-memory-load
         sleep 3500
         stop-memory-load
         stop-cpu-load
         stop-view home
+        enter-background
         stop-core
         exit
     """)

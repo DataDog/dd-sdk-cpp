@@ -9,11 +9,10 @@ from lib.test import TestContext
 
 async def main(t: TestContext):
     """
-    RUM: timeseries follow views
+    RUM: timeseries follow the foreground
 
-    Verifies that the repl reports the background when its active view stops, which
-    writes the collected timeseries, and the foreground when a view starts, which
-    resumes the collection. Stopping a view that another one has replaced changes nothing.
+    Verifies that entering the background writes the collected timeseries and stops the
+    collection, and that entering the foreground resumes it.
     """
     p = t.spawn_repl()
     p.run("""
@@ -25,13 +24,13 @@ async def main(t: TestContext):
         register-rum
         start-core
         start-view home
-        start-view details
+        enter-foreground
         sleep 2500
         stop-view home
-        sleep 2500
-        stop-view details
+        enter-background
         sleep 1500
         start-view home
+        enter-foreground
         sleep 2500
         stop-core
         exit
@@ -44,6 +43,6 @@ async def main(t: TestContext):
     timeseries = [e for e in rum_events if e['type'] == 'timeseries']
     names = sorted(e['timeseries']['name'] for e in timeseries)
 
-    # One batch until 'details' stopped, and one from the start of 'home' to the end
+    # One batch until the background, and one from the return to the foreground to the end
     assert names == ['cpu', 'cpu', 'memory', 'memory'], \
         f'Expected two batches of cpu and memory timeseries, got: {timeseries}'

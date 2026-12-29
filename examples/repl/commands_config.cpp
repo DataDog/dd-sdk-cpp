@@ -244,8 +244,8 @@ CommandResult HandleSetConfig(State& state, const CommandInput& args) {
     if (value != "on" && value != "off") {
       return CommandResult::Error("Value for timeseries must be 'on' or 'off'!");
     }
-    // Launching counts as the foreground; from then on, it follows the active view (see
-    // start-view and stop-view)
+    // Launching counts as the foreground; enter-background and enter-foreground report
+    // every later change
     datadog::TimeseriesConfiguration timeseries{true};
     if (value == "off") {
       timeseries.SetTypes({});

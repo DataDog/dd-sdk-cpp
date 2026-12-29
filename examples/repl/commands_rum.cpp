@@ -245,6 +245,26 @@ CommandResult HandleAddFeatureFlagEvaluations(State& state, const CommandInput& 
   return CommandResult::OK("Rum::AddFeatureFlagEvaluations()");
 }
 
+CommandResult HandleEnterForeground(State& state, const CommandInput&) {
+  // RUM must be registered, but the SDK may be stopped
+  if (!state.rum) {
+    return CommandResult::Error("RUM is not registered!");
+  }
+
+  state.rum->OnEnterForeground();
+  return CommandResult::OK("Rum::OnEnterForeground()");
+}
+
+CommandResult HandleEnterBackground(State& state, const CommandInput&) {
+  // RUM must be registered, but the SDK may be stopped
+  if (!state.rum) {
+    return CommandResult::Error("RUM is not registered!");
+  }
+
+  state.rum->OnEnterBackground();
+  return CommandResult::OK("Rum::OnEnterBackground()");
+}
+
 CommandResult HandleStopSession(State& state, const CommandInput&) {
   // RUM must be registered and SDK must be running
   if (!state.rum) {
@@ -280,11 +300,6 @@ CommandResult HandleStartView(State& state, const CommandInput& args) {
   auto attrs = CollectAttributes(named);
 
   state.rum->StartView(view_key, view_name, attrs.value_or(datadog::Attribute{}));
-
-  // The repl has no window: it counts as being in the foreground while a view is
-  // active, which is when timeseries are collected
-  state.active_view_key = view_key;
-  state.rum->OnEnterForeground();
   return CommandResult::OK("Rum::StartView()");
 }
 
@@ -309,14 +324,6 @@ CommandResult HandleStopView(State& state, const CommandInput& args) {
   auto attrs = CollectAttributes(named);
 
   state.rum->StopView(view_key, attrs.value_or(datadog::Attribute{}));
-
-  // Without an active view, the repl counts as being in the background: this writes the
-  // timeseries collected so far. Stopping a view that another one has already replaced
-  // leaves the repl in the foreground
-  if (view_key == state.active_view_key) {
-    state.active_view_key.clear();
-    state.rum->OnEnterBackground();
-  }
   return CommandResult::OK("Rum::StopView()");
 }
 
