@@ -27,6 +27,21 @@ async def main(t: TestContext):
     # Given an initial SDK process, with both RUM and crash reporting enabled
     # When that process establishes some RUM state and then experiences a crash
     p1 = t.spawn_repl()
+    expected_load_address = None
+
+    if sys.platform == 'linux':
+        # Record the executable's first mapping independently of the SDK's cache.
+        exe_path = os.readlink(f'/proc/{p1.pid}/exe')
+
+        with open(f'/proc/{p1.pid}/maps') as maps:
+            # Keep the final pathname field intact even if it contains spaces.
+            mappings = [line.rstrip().split(maxsplit=5) for line in maps]
+
+        expected_load_address = min(
+            int(fields[0].split('-')[0], 16)
+            for fields in mappings if len(fields) == 6 and fields[5] == exe_path
+        )
+
     p1.run("""
     set-config client-token fake-client-token
     set-config rum-application-id a991ca10-4004-4004-4004-beefbeefbeef
@@ -178,6 +193,9 @@ async def main(t: TestContext):
     # And the range of the crashing process's address space where the executable was
     # loaded is denoted, hex-formatted, with sensible values
     exe_load_address = int(repl_image['load_address'], 16)
+    if expected_load_address is not None:
+        assert exe_load_address == expected_load_address
+
     exe_max_address = int(repl_image['max_address'], 16)
     assert exe_max_address > exe_load_address
     exe_resident_size = exe_max_address - exe_load_address
@@ -237,5 +255,6 @@ async def main(t: TestContext):
 
             # Decimal offset should be less than computed resident size of exe
             offset = int(match.group(5))
+            assert offset == raw_address - exe_load_address
             assert offset < exe_resident_size
     assert num_lines_in_exe > 0

@@ -488,6 +488,13 @@ static void write_modules(int fd) {
   char buffer[4096];
   char line[512];
 
+  // Keep the first mapping in each consecutive group for a library.
+  //   1000-2000 r--p lib.so  -> image starts at 0x1000
+  //   3000-4000 r-xp lib.so  -> report code with load address 0x1000
+  // A gap between mappings does not change the image's starting address.
+  char current_path[sizeof(line)] = {};
+  uintptr_t current_load_address = 0;
+
   // line_write_pos indicates the current write position in the line buffer; preserved
   // across chunk boundaries so we properly handle partial line reads
   size_t line_write_pos = 0;
@@ -558,13 +565,6 @@ static void write_modules(int fd) {
       const bool is_executable = line[line_read_pos + 2] == 'x';
       line_read_pos += 4;
 
-      // If the module is not executable, we don't need to list it in our report:
-      // proceed to the next line
-      if (!is_executable) {
-        line_write_pos = 0;
-        continue;
-      }
-
       // The next three whitespace-delimited tokens are offset, dev, and inode: skip
       // past these values in order to get to the final token, the pathname
       int num_fields_skipped = 0;
@@ -603,6 +603,18 @@ static void write_modules(int fd) {
         continue;
       }
 
+      if (strcmp(current_path, pathname) != 0) {
+        // Both buffers have the same capacity; include the terminating zero.
+        memcpy(current_path, pathname, line_write_pos - line_read_pos + 1);
+        current_load_address = start_addr;
+      }
+
+      // Read-only mappings establish the base, but only report executable mappings.
+      if (!is_executable) {
+        line_write_pos = 0;
+        continue;
+      }
+
       // Retrieve build ID from cache
       const char* build_id = FindCachedBuildId(start_addr);
 
@@ -610,7 +622,7 @@ static void write_modules(int fd) {
       // included in our crash report: write that information to the output file
       WriteCrashReportModule(
           fd,
-          static_cast<uint64_t>(start_addr),
+          static_cast<uint64_t>(current_load_address),
           static_cast<uint64_t>(end_addr),
           pathname,
           build_id
