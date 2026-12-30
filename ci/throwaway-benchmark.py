@@ -141,13 +141,13 @@ def main():
 
     def measure_callgrind():
         # Exact instruction counts
-    for name, tree in trees.items():
+        for name, tree in trees.items():
+            for sub in ('micro', 'scenarios'):
+                extra = ['--jobs', args.jobs] if sub == 'micro' else []
+                label = f'{name}-{sub}-callgrind'
+                run(label, [sys.executable, os.path.join(tree, 'tools', 'benchmark', 'main.py'), sub, '--callgrind', '--build', os.path.join(tree, 'build-bench'), '--config', 'Release', '--branch', name, '--out', path(label + '.json'), *extra], path(label + '.log'))
         for sub in ('micro', 'scenarios'):
-            extra = ['--jobs', args.jobs] if sub == 'micro' else []
-            label = f'{name}-{sub}-callgrind'
-            run(label, [sys.executable, os.path.join(tree, 'tools', 'benchmark', 'main.py'), sub, '--callgrind', '--build', os.path.join(tree, 'build-bench'), '--config', 'Release', '--branch', name, '--out', path(label + '.json'), *extra], path(label + '.log'))
-    for sub in ('micro', 'scenarios'):
-        compare(f'compare-{sub}-callgrind', f'baseline-{sub}-callgrind.json', f'timeseries-{sub}-callgrind.json')
+            compare(f'compare-{sub}-callgrind', f'baseline-{sub}-callgrind.json', f'timeseries-{sub}-callgrind.json')
 
     measure_callgrind() if args.callgrind else measure_native()
 
