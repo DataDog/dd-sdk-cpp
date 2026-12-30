@@ -1,101 +1,59 @@
-stages:
-  # Stage 'build-toolchain-images' is triggered manually whenever we need to build new
-  # Docker images for use in later stages of the pipeline to run Linux and Windows
-  # builds. A Linux toolchain image has CMake, Ninja, and a specific version of GCC or
-  # Clang. A Windows toolchain image has CMake and a specific version of Visual Studio +
-  # MSVC. macOS runners use a specific tart VM image in lieu of Docker.
-  - build-toolchain-images
-
-  # Stage 'check' runs CI jobs that do quick up-front sanity checks, like clang-format
-  # linting, before we commit resources to the full set of build jobs
-  - check
-
-  # Stage 'test' builds the SDK in various configurations, running the Catch2 unit test
-  # suite for each configuration. Jobs named 'test-*' are the primary exhaustive quality
-  # gate for any given platform/configuration, running both unit and integration tests.
-  # Jobs named 'compat-*' only run unit tests and are intended to validate compatibility
-  # across compilers and with different build options. Job 'benchmark-linux' runs the
-  # benchmarks, and uploads their results to Datadog from `develop`.
-  - test
-
-  # Stage 'package' generates release artifacts for the toolchains/configurations that
-  # we support with precompiled binaries
-  - package
-
-  # Stage 'publish-release' runs only in `main`: it detects when the SDK version has
-  # been updated and will create GitHub release (and tag) X.Y.Z with all the release
-  # artifacts produced in this pipeline run. This is Phase 2 of a two-phase release
-  # process: for Phase 1, see the 'prepare-release' stage below.
-  - publish-release  # (main only)
-
-  # Stage 'signal-success' is a no-op that runs after all other CI jobs have passed. The
-  # 'dd-protected-branches' ruleset (see https://github.com/DataDog/dd-sdk-cpp/rules)
-  # explicitly requires this job to pass before it will allow a PR to be merged.
-  - signal-success
-  
-  # Stage 'prepare-release' runs only in `develop`: it can be manually triggered to create
-  # a branch release/X.Y.Z from develop and prepare a PR for merge into main. This is
-  # Phase 1 of the release process; Phase 2 (publish-release) will begin automatically
-  # once the release PR is merged to main.
-  - prepare-release  # (develop only, manual)
+# Throwaway: benchmarks RUM timeseries collection against the revision before it, on Linux
+# and Windows. Not for merge. Every other CI job is removed from this branch.
+#
+# Each job builds both revisions itself, and compares only measurements that it made on
+# its own machine, since runners differ from each other.
+stages: [benchmark]
 
 variables:
-  # We must explicitly specify `--parallel <jobs>` when building targets that invoke C++
-  # compiles - otherwise, Ninja will run with `-n 41` by default, since it's looking at
-  # nproc and not at the actual resource constraints of the Kubernetes pod.
   NUM_PARALLEL_BUILD_JOBS: "8"
-
-  # By default, resource allocation for Datadog CI runners is 1 vCPU and 2 GB RAM. In
-  # template-heavy TUs, clang-tidy can reach a maximum resident set size in the ballpark
-  # of 512 MB, +/- 100 MB, so 1GB per CPU gives us a reasonable safety margin.
   KUBERNETES_CPU_REQUEST: "8"
   KUBERNETES_CPU_LIMIT: "8"
   KUBERNETES_MEMORY_REQUEST: "8Gi"
   KUBERNETES_MEMORY_LIMIT: "8Gi"
-
-  # Docker registries: we push to registry.ddbuild.io and it replicates to ECR, which
-  # Linux runners have access to
   DISTRIBUTION_REGISTRY: registry.ddbuild.io
   BUILD_STABLE_REGISTRY: 486234852809.dkr.ecr.us-east-1.amazonaws.com
-
-  # In order to build Linux toolchain images in CI, we use Docker-in-Docker: this is the
-  # image that lets us run Docker builds for that job
-  DIND_IMAGE: images/docker:24.0.4-jammy  # Based on a Golden Base Image (GBI) 
-
-  # Our Linux toolchain images are tagged with this version, e.g.
-  # 'ci/dd-sdk-cpp:clang15-v2': bump and trigger the job to rebuild
   TOOLCHAIN_IMAGE_PATH: ci/dd-sdk-cpp
-  LINUX_TOOLCHAIN_IMAGE_VERSION: v16
+  BASELINE_BRANCH: aforsythe/chore/throwaway-bench-timeseries-baseline
 
-  # The Windows (MSVC) toolchain image is built separately: since Windows images tend to
-  # be large, they are also tagged '<toolchain>-latest' on push, and then the AMI build
-  # in `ci-platform-machine-images` pre-pulls the image using that tag. If you bump this
-  # version, your Windows CI builds may be slower until the next time Windows runner
-  # AMIs are rebuilt.
-  WINDOWS_TOOLCHAIN_IMAGE_VERSION: v4
-
-  # clang-20 is our golden-path toolchain for development: use the clang-20 image to
-  # validate builds with full linting, format checks, etc.
-  GOLDEN_LINUX_TOOLCHAIN_TARGET: clang20
-  GOLDEN_LINUX_IMAGE: ${BUILD_STABLE_REGISTRY}/${TOOLCHAIN_IMAGE_PATH}:${GOLDEN_LINUX_TOOLCHAIN_TARGET}-${LINUX_TOOLCHAIN_IMAGE_VERSION}
-
-  # macOS runners use a tart VM image in lieu of Docker: this image has CMake, Ninja,
-  # and Apple's clang toolchain pre-installed
-  MACOS_TART_IMAGE: "486234852809.dkr.ecr.us-east-1.amazonaws.com/ci/ci-platform-machine-images/tart-vm:dd-sdk-cpp-sonoma-latest"
-
-include:
-  - local: ci/build-toolchain-images.yml
-  - local: ci/check.yml
-  - local: ci/test-linux.yml
-  - local: ci/benchmark-linux.yml
-  - local: ci/test-macos.yml
-  - local: ci/test-windows.yml
-  - local: ci/package.yml
-  - local: ci/release.yml
-
-signal-success:
-  stage: signal-success
+throwaway-benchmark-linux:
+  stage: benchmark
   tags: [arch:amd64]
-  image: ${GOLDEN_LINUX_IMAGE}
+  image: ${BUILD_STABLE_REGISTRY}/${TOOLCHAIN_IMAGE_PATH}:clang20-v16
+  timeout: 1h
+  parallel:
+    matrix:
+      - MODE: ["", "--callgrind"]
   script:
-    - echo "All CI jobs were successful!"
+    - git fetch --depth 1 origin ${BASELINE_BRANCH}
+    - git worktree add --detach baseline FETCH_HEAD
+    - python3 ci/throwaway-benchmark.py --base baseline --head . --out results --jobs ${NUM_PARALLEL_BUILD_JOBS} ${MODE}
+  artifacts:
+    when: always
+    expire_in: 1 month
+    paths: [results/]
+
+throwaway-benchmark-windows:
+  stage: benchmark
+  tags: [windows-v2:2022]
+  timeout: 1h
+  variables:
+    OVERRIDE_GIT_STRATEGY: clone  # Required for Windows runners
+  script:
+    - $ErrorActionPreference = "Stop"
+    - git fetch --depth 1 origin ${env:BASELINE_BRANCH}
+    - If ($LASTEXITCODE -ne "0") { throw "git fetch returned $LASTEXITCODE" }
+    - git worktree add --detach baseline FETCH_HEAD
+    - If ($LASTEXITCODE -ne "0") { throw "git worktree returned $LASTEXITCODE" }
+    - >
+      docker run --rm
+      -m 8192M
+      -v "$(Get-Location):C:\mnt"
+      -w C:\mnt
+      "${env:DISTRIBUTION_REGISTRY}/${env:TOOLCHAIN_IMAGE_PATH}:vs2022-v4"
+      python ci\throwaway-benchmark.py --base baseline --head . --out results --jobs ${env:NUM_PARALLEL_BUILD_JOBS}
+    - If ($LASTEXITCODE -ne "0") { throw "docker run returned $LASTEXITCODE" }
+  artifacts:
+    when: always
+    expire_in: 1 month
+    paths: [results/]
