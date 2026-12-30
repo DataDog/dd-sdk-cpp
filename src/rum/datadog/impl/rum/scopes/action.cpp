@@ -158,6 +158,8 @@ void RumActionScope::SendActionEvent(
       action_duration
   );
 
+  ev.session.has_timeseries = deps.HasTimeseries(session.GetSessionID());
+
   // Set essential view properties
   if (!view.GetName().empty()) {
     ev.view.name.value = view.GetName();

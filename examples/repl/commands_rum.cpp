@@ -246,6 +246,26 @@ CommandResult HandleAddFeatureFlagEvaluations(State& state, const CommandInput& 
   return CommandResult::OK("Rum::AddFeatureFlagEvaluations()");
 }
 
+CommandResult HandleEnterForeground(State& state, const CommandInput&) {
+  // RUM must be registered, but the SDK may be stopped
+  if (!state.rum) {
+    return CommandResult::Error("RUM is not registered!");
+  }
+
+  state.rum->OnEnterForeground();
+  return CommandResult::OK("Rum::OnEnterForeground()");
+}
+
+CommandResult HandleEnterBackground(State& state, const CommandInput&) {
+  // RUM must be registered, but the SDK may be stopped
+  if (!state.rum) {
+    return CommandResult::Error("RUM is not registered!");
+  }
+
+  state.rum->OnEnterBackground();
+  return CommandResult::OK("Rum::OnEnterBackground()");
+}
+
 CommandResult HandleStopSession(State& state, const CommandInput&) {
   // RUM must be registered and SDK must be running
   if (!state.rum) {

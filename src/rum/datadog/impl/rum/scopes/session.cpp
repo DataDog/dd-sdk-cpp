@@ -391,6 +391,8 @@ void RumSessionScope::SendVitalEvent(
       step_type
   );
 
+  ev.session.has_timeseries = deps.HasTimeseries(_session_id);
+
   // Set optional view name
   if (!view_name_str.empty()) {
     ev.view.name.value = view_name_str;
@@ -573,6 +575,8 @@ void RumSessionScope::SendAppLaunchVitalEvent(
       metric,
       duration_ns
   );
+
+  ev.session.has_timeseries = deps.HasTimeseries(_session_id);
 
   // Set optional view name
   if (view && !view->GetName().empty()) {

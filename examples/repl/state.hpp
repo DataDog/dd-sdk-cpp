@@ -14,6 +14,7 @@
 #include "datadog.hpp"
 
 #include "repl/buffer.hpp"
+#include "repl/load.hpp"
 
 static constexpr const char* DEFAULT_SERVICE = "dd-sdk-cpp-repl";
 static constexpr const char* DEFAULT_ENV = "development";
@@ -63,4 +64,11 @@ struct State {
   std::array<std::shared_ptr<datadog::NetworkAdapter>, 16> network_adapters;
   size_t num_network_adapters{0};
   std::array<std::optional<datadog::RequestTrace>, 16> request_traces;
+
+  // CPU and memory load: takes memory in chunks of 1 MiB, and at most 4 GiB of it. Kept
+  // last, so that the load threads are joined before anything else is destroyed on exit
+  Factorial factorial;
+  MemoryHog memory_hog{size_t{1} << 20, 4096};
+  Load load{factorial, memory_hog};
+  LoadThreads load_threads{load};
 };

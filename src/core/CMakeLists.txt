@@ -29,6 +29,7 @@ dd_add_module(core
         datadog/impl/core/feature.cpp
         datadog/impl/core/message_bus.cpp
         datadog/impl/core/messaging_thread.cpp
+        datadog/impl/core/scheduler.cpp
         datadog/impl/core/storage_queue.cpp
         datadog/impl/core/storage_thread.cpp
         datadog/impl/core/storage_write.cpp
@@ -151,4 +152,24 @@ else()
     if(DD_SYSTEMINFO_SRC)
         target_sources(ddsdkcpp_core PRIVATE ${DD_SYSTEMINFO_SRC})
     endif()
+endif()
+
+# Platform-specific support for reading the CPU and memory usage of the process. The
+# /proc status parser is built everywhere, so that its tests run on every platform
+target_sources(ddsdkcpp_core PRIVATE datadog/impl/core/platform/proc_status.cpp)
+if(WIN32)
+    target_sources(ddsdkcpp_core PRIVATE
+        datadog/impl/core/platform/cpu_info_provider_windows.cpp
+        datadog/impl/core/platform/memory_info_provider_windows.cpp
+    )
+elseif(APPLE)
+    target_sources(ddsdkcpp_core PRIVATE
+        datadog/impl/core/platform/cpu_info_provider_macos.cpp
+        datadog/impl/core/platform/memory_info_provider_macos.cpp
+    )
+elseif(UNIX)
+    target_sources(ddsdkcpp_core PRIVATE
+        datadog/impl/core/platform/cpu_info_provider_linux.cpp
+        datadog/impl/core/platform/memory_info_provider_linux.cpp
+    )
 endif()

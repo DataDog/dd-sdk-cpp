@@ -231,8 +231,12 @@ class FeatureScope {
    * be given that data by moving it into the function's captures, as in
    * `[data = std::move(data)](...) { ... }`, and the data reaches the context thread
    * without being copied.
+   *
+   * @returns `true` if the function was enqueued (production mode) or executed
+   *  (synchronous test mode); `false` if the context queue has been stopped because
+   *  the SDK is shutting down, in which case the function is dropped and never runs.
    */
-  void ExecuteOnContextThread(ContextThreadFunc func);
+  bool ExecuteOnContextThread(ContextThreadFunc func);
 };
 
 }  // namespace datadog::impl

@@ -21,6 +21,12 @@ RumScopeDependencies::RumScopeDependencies(
       sampling_decision_provider(std::move(in_sampling_decision_provider)),
       track_anonymous_user(config.track_anonymous_user),
       context_receiver(config.context_receiver),
+      collected_sessions_registry(
+          config.timeseries_configuration &&
+                  !config.timeseries_configuration->types.empty()
+              ? std::make_shared<CollectedTimeseriesSessionRegistry>()
+              : nullptr
+      ),
       _sampling_rate(config.session_sample_rate) {
   _encode_buffer.reserve(8192);
   _pending_messages.reserve(4);

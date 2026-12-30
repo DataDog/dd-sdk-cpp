@@ -193,6 +193,10 @@ void RumResourceScope::SendResourceEvent(
       _url
   );
 
+  // A session never loses the flag while it is current, so a lookup at write time is
+  // equivalent to "collected at resource start or now".
+  ev.session.has_timeseries = deps.HasTimeseries(session.GetSessionID());
+
   // Set essential view properties
   if (!view.GetName().empty()) {
     ev.view.name.value = view.GetName();
@@ -271,6 +275,8 @@ void RumResourceScope::SendErrorEvent(
       RumErrorSource::Network  // As per dd-sdk-ios, 'error.source' is always 'network'
                                // for resource errors
   );
+
+  ev.session.has_timeseries = deps.HasTimeseries(session.GetSessionID());
 
   // Set essential view properties
   if (!view.GetName().empty()) {

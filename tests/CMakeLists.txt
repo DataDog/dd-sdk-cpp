@@ -44,6 +44,9 @@ add_executable(tests
     impl/types/upload_util_test.cpp
     impl/types/tracing/deterministic_sampler_test.cpp
     impl/types/tracing/random_sampler_test.cpp
+    # The load that the repl generates on demand doesn't depend on the SDK
+    repl/load_test.cpp
+    ${DD_SDK_ROOT_DIR}/examples/repl/load.cpp
     support/allocation_tracker.cpp
     support/attribute_debug.cpp
 )
@@ -65,6 +68,9 @@ if(TARGET ddsdkcpp_core)
         impl/core/http/client_test.cpp
         impl/core/http/request_builder_test.cpp
         impl/core/platform/clock_test.cpp
+        impl/core/platform/cpu_info_provider_test.cpp
+        impl/core/platform/memory_info_provider_test.cpp
+        impl/core/platform/proc_status_test.cpp
         impl/core/platform/system_info_test.cpp
         impl/core/storage/artifact_test.cpp
         impl/core/storage/feature_event_test.cpp
@@ -96,6 +102,7 @@ if(TARGET ddsdkcpp_core)
         impl/core/feature_scope_test.cpp
         impl/core/feature_test.cpp
         impl/core/queue_test.cpp
+        impl/core/scheduler_test.cpp
         impl/core/storage_queue_test.cpp
         impl/core/storage_thread_test.cpp
         impl/core/storage_write_test.cpp
@@ -141,12 +148,26 @@ if(TARGET ddsdkcpp_rum)
         impl/rum/scopes/action_test.cpp
         impl/rum/scopes/application_test.cpp
         impl/rum/scopes/resource_test.cpp
+        impl/rum/scopes/session_has_timeseries_test.cpp
         impl/rum/scopes/session_test.cpp
         impl/rum/scopes/view_test.cpp
+        impl/rum/timeseries/buffer_test.cpp
+        impl/rum/timeseries/collector_test.cpp
+        impl/rum/timeseries/cpu_event_factory_test.cpp
+        impl/rum/timeseries/cpu_reader_test.cpp
+        impl/rum/timeseries/data_points_reader_test.cpp
+        impl/rum/timeseries/memory_event_factory_test.cpp
+        impl/rum/timeseries/memory_reader_test.cpp
+        impl/rum/timeseries/pipeline_corner_test.cpp
+        impl/rum/timeseries/pipeline_e2e_test.cpp
+        impl/rum/timeseries/pipeline_factory_test.cpp
+        impl/rum/timeseries/pipeline_test.cpp
+        impl/rum/timeseries/session_registry_test.cpp
         impl/rum/command_test.cpp
         impl/rum/rum_context_test.cpp
         impl/rum/rum_messaging_test.cpp
         impl/rum/rum_test.cpp
+        impl/rum/rum_timeseries_test.cpp
     )
 endif()
 if(TARGET ddsdkcpp_crash_reporting)
@@ -257,6 +278,7 @@ target_compile_definitions(tests PRIVATE JSON_USE_IMPLICIT_CONVERSIONS=0)
 
 target_include_directories(tests
     PRIVATE .
+    PRIVATE ${DD_SDK_ROOT_DIR}/examples
 )
 
 # Tests call the internal functions of the modules they test, so they link each module's

@@ -71,6 +71,7 @@ struct RumViewEventParser {
     Span session_id;              // session.id
     Span session_type;            // session.type
     Span session_has_replay;      // session.has_replay (optional)
+    Span session_has_timeseries;  // session.has_timeseries (optional)
     Span view_id;                 // view.id
     Span view_url;                // view.url
     Span view_name;               // view.name (optional)
@@ -164,6 +165,7 @@ struct RumViewEventParser {
       if (!validate_required(session_id)) { return false; }
       if (!validate_required(session_type)) { return false; }
       if (!validate_optional(session_has_replay)) { return false; }
+      if (!validate_optional(session_has_timeseries)) { return false; }
       if (!validate_required(view_id)) { return false; }
       if (!validate_required(view_url)) { return false; }
       if (!validate_optional(view_name)) { return false; }
@@ -197,6 +199,8 @@ struct RumViewEventParser {
     UUID view_id;                    // view.id
     RumSessionType session_type{};   // session.type
     bool session_has_replay{};       // session.has_replay (optional; false if not set)
+    bool session_has_timeseries{};   // session.has_timeseries (optional; false if not
+                                     // set)
     std::string view_url;            // view.url
     std::string view_name;           // view.name (optional; empty if not set)
     uint64_t view_error_count{};     // view.error.count
