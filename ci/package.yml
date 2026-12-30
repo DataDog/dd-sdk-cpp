@@ -17,12 +17,13 @@ package-linux:
       # linux-x64-clang-libc++-static-release: built with Unreal Engine's Linux
       # toolchain, for linking into Unreal Engine projects. Unreal links against its
       # toolchain's libc++ and glibc 2.28 sysroot, so the library must not reference
-      # libstdc++ or any newer glibc symbol versions. Crashpad isn't built with this
-      # toolchain, so this package includes only the in-process crash handler.
+      # libstdc++ or any newer glibc symbol versions. Crashpad is built with the same
+      # toolchain (see cmake/crashpad.cmake), and the same checks apply to
+      # crashpad_handler.
       - TOOLCHAIN_TARGET: ue-clang20
         BUILD_CONFIGURATION: RelWithDebInfo
         BUILD_SHARED_LIBS: "OFF"
-        DD_CRASH_MODE: inprocess
+        DD_CRASH_MODE: crashpad
         CHECK_PACKAGE_ARGS: "--forbid-libstdc++ --max-glibc-version 2.28"
   image: ${BUILD_STABLE_REGISTRY}/${TOOLCHAIN_IMAGE_PATH}:${TOOLCHAIN_TARGET}-${LINUX_TOOLCHAIN_IMAGE_VERSION}
   script:

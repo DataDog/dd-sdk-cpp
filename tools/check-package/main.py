@@ -91,7 +91,7 @@ CRASHPAD_COMMON_REQUIRED_FILES = [
 
 # Crashpad's static libraries, which a package must not contain: a shared library links
 # them in, and a static library has them merged into it
-CRASHPAD_LIBRARY_NAMES = ["client", "common", "util", "mig_output", "base"]
+CRASHPAD_LIBRARY_NAMES = ["client", "common", "util", "mig_output", "base", "zlib"]
 
 # A symbol that the Crashpad client defines, and that the SDK library must therefore
 # contain when built with Crashpad: crashpad::CrashpadClient::StartHandler, mangled for
@@ -157,6 +157,8 @@ def expected_license_files(platform: str, cache: dict[str, str]) -> set[str]:
             names.add("lss")
         if platform == "windows":
             names |= {"zlib", "getopt"}
+        if cache.get("CRASHPAD_ZLIB_SOURCE") == "embedded":
+            names.add("zlib")
     if cache.get("DD_PROFILER_IMPL") == "dd-win-prof":
         names |= {
             "dd-win-prof",
@@ -255,8 +257,8 @@ def check_symbol_versions(readelf: str, shared_library: Path,
                           max_glibc_version: tuple[int, ...] | None,
                           forbid_libstdcxx: bool) -> list[str]:
     """
-    Verifies the symbol versions that a shared library requires from the libraries it
-    links dynamically: no glibc version newer than `max_glibc_version`, if given, and no
+    Verifies the symbol versions that a shared library or executable requires from the
+    libraries it links dynamically: no glibc version newer than `max_glibc_version`, if given, and no
     libstdc++ versions, if `forbid_libstdcxx`. Returns a list of errors.
     """
     # The version-needs section lists each required version as a line such as
@@ -272,7 +274,8 @@ def check_symbol_versions(readelf: str, shared_library: Path,
         if forbid_libstdcxx and tag.startswith(LIBSTDCXX_VERSION_TAG_PREFIXES):
             errors.append(f"requires libstdc++ symbol version {tag}")
     glibc_tags = [tag for tag in required if tag.startswith("GLIBC_2")]
-    print(f"- Linked library requires: {', '.join(glibc_tags) or 'no glibc versions'}")
+    print(f"- {shared_library.name} requires: "
+          f"{', '.join(glibc_tags) or 'no glibc versions'}")
     return errors
 
 
@@ -281,7 +284,8 @@ def check_static_library_linkage(cache: dict[str, str], archive_path: Path, pref
                                  forbid_libstdcxx: bool) -> list[str]:
     """
     Extracts a Linux static-library package and verifies which C++ standard library and
-    glibc symbol versions its library depends on. Returns a list of errors.
+    glibc symbol versions its library, and its crashpad_handler if any, depend on.
+    Returns a list of errors.
     """
     nm = require_tool(cache, "CMAKE_NM")
     readelf = require_tool(cache, "CMAKE_READELF")
@@ -304,6 +308,14 @@ def check_static_library_linkage(cache: dict[str, str], archive_path: Path, pref
         shared_library = link_shared_library(cache, package_dir, work_dir)
         errors += check_symbol_versions(readelf, shared_library, max_glibc_version,
                                         forbid_libstdcxx)
+
+        # crashpad_handler runs on the same systems as the application that launches it,
+        # so it's held to the same requirements
+        if built_with_crashpad(cache):
+            handler = package_dir / "bin" / "crashpad_handler"
+            print(f"Checking {handler.name}:")
+            errors += check_symbol_versions(readelf, handler, max_glibc_version,
+                                            forbid_libstdcxx)
         return errors
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)

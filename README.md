@@ -137,7 +137,7 @@ The SDK will always prefer Crashpad if it's enabled and usable, but will fall ba
 
 To use the Crashpad handler, deploy the `crashpad_handler` executable (`crashpad_handler.exe` on Windows) with your application. By default, the SDK looks for it next to your application's executable. Use `CrashReportingConfig::SetHandlerExePath` if you deploy it elsewhere.
 
-The prebuilt packages published with each [release](https://github.com/DataDog/dd-sdk-cpp/releases) are built with `DD_CRASH_MODE=crashpad`, so they include both handlers. Each package ships `crashpad_handler` in `bin/`, along with its debug symbols (`crashpad_handler.pdb`, `crashpad_handler.dSYM`, or `crashpad_handler.debug`). The exception is the Linux libc++ package built for Unreal Engine, which is built with `DD_CRASH_MODE=inprocess`. In static-library packages, Crashpad's client libraries are merged into the SDK library, so you only need to link that one library. Each package is published with a `.sha256` file that you can use to verify the download.
+The prebuilt packages published with each [release](https://github.com/DataDog/dd-sdk-cpp/releases) are built with `DD_CRASH_MODE=crashpad`, so they include both handlers. Each package ships `crashpad_handler` in `bin/`, along with its debug symbols (`crashpad_handler.pdb`, `crashpad_handler.dSYM`, or `crashpad_handler.debug`). In static-library packages, Crashpad's client libraries are merged into the SDK library, so you only need to link that one library. Each package is published with a `.sha256` file that you can use to verify the download.
 
 If you consume the SDK through CMake with `find_package(Datadog)`, `datadog_enable(<target>)` copies the crashpad executable next to your executable at build time.
 
