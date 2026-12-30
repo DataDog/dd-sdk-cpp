@@ -35,6 +35,9 @@ class Sdk;
 enum class Feature : uint8_t {
   Logging,
   Rum,
+  // Requests timeseries collection from RUM. Has no effect on an SDK without support for
+  // it, so that the same scenario can be compared between the two.
+  RumTimeseries,
   CrashReporting,
   Profiling,
 };

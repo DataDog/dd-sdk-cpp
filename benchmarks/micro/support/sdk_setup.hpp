@@ -7,6 +7,7 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
 
 #include "datadog/core.hpp"
 
@@ -31,6 +32,12 @@ class TempDirectory {
  private:
   std::filesystem::path _path;
 };
+
+/**
+ * Returns `path` as a UTF-8 string, which is the encoding the SDK expects for paths on
+ * every platform.
+ */
+std::string PathToUtf8(const std::filesystem::path& path);
 
 /**
  * Returns the CoreConfig that benchmarks of the public API use, storing data in
