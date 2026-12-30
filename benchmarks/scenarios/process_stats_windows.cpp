@@ -16,14 +16,30 @@
 #include <tlhelp32.h>  // CreateToolhelp32Snapshot; must follow windows.h
 // clang-format on
 
+#include <intrin.h>
+
+#include <chrono>
+#include <cstdint>
+#include <thread>
+
 #include "scenarios/process_stats.hpp"
 
-// Converts a FILETIME, which counts 100-nanosecond intervals, to nanoseconds
-static double filetime_to_ns(const FILETIME& time) {
-  ULARGE_INTEGER value;
-  value.LowPart = time.dwLowDateTime;
-  value.HighPart = time.dwHighDateTime;
-  return static_cast<double>(value.QuadPart) * 100.0;
+// GetProcessTimes() only advances in steps of about 15.6 ms, too coarse to compare short
+// runs. Count the process's cycles instead, and convert them with the frequency of the
+// timestamp counter.
+static double process_cpu_time_ns() {
+  static const double cycles_per_ns = [] {
+    const auto start = std::chrono::steady_clock::now();
+    const uint64_t cycles = __rdtsc();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    const uint64_t elapsed = __rdtsc() - cycles;
+    const std::chrono::duration<double, std::nano> duration =
+        std::chrono::steady_clock::now() - start;
+    return static_cast<double>(elapsed) / duration.count();
+  }();
+  ULONG64 cycles = 0;
+  QueryProcessCycleTime(GetCurrentProcess(), &cycles);
+  return static_cast<double>(cycles) / cycles_per_ns;
 }
 
 static std::optional<int64_t> count_threads() {
@@ -55,16 +71,6 @@ namespace datadog::scenarios {
 std::optional<ProcessStats> ReadProcessStats() {
   const HANDLE process = GetCurrentProcess();
 
-  // The kernel and user times include every thread, including those that have exited
-  FILETIME creation_time;
-  FILETIME exit_time;
-  FILETIME kernel_time;
-  FILETIME user_time;
-  if (!GetProcessTimes(process, &creation_time, &exit_time, &kernel_time, &user_time)) {
-    // The handle to the current process is always valid; nothing to report
-    return std::nullopt;
-  }
-
   // Windows calls the resident set the working set
   PROCESS_MEMORY_COUNTERS memory{};
   if (!GetProcessMemoryInfo(process, &memory, sizeof(memory))) {
@@ -80,7 +86,7 @@ std::optional<ProcessStats> ReadProcessStats() {
   }
 
   return ProcessStats{
-      filetime_to_ns(kernel_time) + filetime_to_ns(user_time),
+      process_cpu_time_ns(),
       static_cast<double>(memory.PeakWorkingSetSize),
       static_cast<double>(memory.WorkingSetSize),
       *thread_count,

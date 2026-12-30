@@ -9,11 +9,33 @@ include(${DD_SDK_ROOT_DIR}/cmake/deps/google-benchmark.cmake)
 add_executable(micro
     micro/main.cpp
     micro/core/start_stop_benchmark.cpp
+    micro/core/storage_benchmark.cpp
+    micro/types/attribute_benchmark.cpp
+    micro/types/json_benchmark.cpp
+    micro/rum/command_benchmark.cpp
     micro/support/alloc_counter.cpp
+    micro/support/attributes.cpp
+    micro/support/rum_events.cpp
     micro/support/sdk_setup.cpp
 )
 
-target_include_directories(micro PRIVATE .)
+# Only the in-process crash handler writes a crash context file, and the SDK only
+# compiles the code that writes it in that mode
+if(DD_CRASH_MODE STREQUAL "inprocess")
+    target_sources(micro PRIVATE micro/crash_reporting/crash_context_benchmark.cpp)
+endif()
+
+# The timeseries benchmarks only build against an SDK that has the feature. The others
+# build either way, so that the two SDKs can be compared.
+set(_dd_benchmark_has_timeseries OFF)
+if(EXISTS ${DD_SDK_ROOT_DIR}/src/rum/datadog/impl/rum/timeseries/pipeline_factory.hpp)
+    set(_dd_benchmark_has_timeseries ON)
+    target_sources(micro PRIVATE micro/rum/timeseries_benchmark.cpp)
+    target_compile_definitions(micro PRIVATE WITH_BENCHMARK_TIMESERIES=1)
+endif()
+
+# The unit tests' support code provides a CoreContext
+target_include_directories(micro PRIVATE . ${DD_SDK_ROOT_DIR}/tests)
 target_include_external_deps(micro)
 target_enable_strict_warnings(micro)
 target_enable_parallel_compilation(micro)
@@ -104,6 +126,11 @@ add_executable(scenarios
     $<TARGET_OBJECTS:scenarios_app>
 )
 target_include_directories(scenarios PRIVATE .)
+if(_dd_benchmark_has_timeseries)
+    target_compile_definitions(scenarios PRIVATE WITH_BENCHMARK_TIMESERIES=1)
+    add_executable(timeseries_probe timeseries_probe.cpp)
+    datadog_enable(timeseries_probe)
+endif()
 target_enable_strict_warnings(scenarios)
 target_enable_parallel_compilation(scenarios)
 datadog_enable(scenarios)

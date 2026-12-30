@@ -53,6 +53,11 @@ void Sdk::Create(const FeatureSet& features) {
   if (features.count(Feature::Rum) != 0) {
     RumConfig rum_config(BENCHMARK_RUM_APPLICATION_ID);
     rum_config.SetSessionSampleRate(100.0F);
+#if WITH_BENCHMARK_TIMESERIES
+    if (features.count(Feature::RumTimeseries) != 0) {
+      rum_config.SetTimeseriesConfiguration(TimeseriesConfiguration(true));
+    }
+#endif
     _rum = Rum::Register(_core, rum_config);
   }
   if (features.count(Feature::CrashReporting) != 0) {

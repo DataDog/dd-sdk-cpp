@@ -108,6 +108,18 @@ static void rum_workload(Sdk& sdk, const ScenarioContext& ctx) {
 }
 
 /**
+ * Opens one view, adds `actions` actions to it, and leaves the session active, so that
+ * whatever RUM does periodically during a session runs throughout the idle period.
+ */
+static void rum_active_workload(Sdk& sdk, const ScenarioContext& ctx) {
+  sdk.StartView("view");
+  const int64_t actions = ctx.params.at("actions");
+  for (int64_t action = 0; action < actions; ++action) {
+    sdk.AddAction("action-" + std::to_string(action));
+  }
+}
+
+/**
  * Makes no SDK calls, for features that work without being called after they're
  * registered. Their cost is in the startup, idle, and shutdown time of the run.
  */
@@ -142,6 +154,12 @@ const std::vector<Scenario>& AllScenarios() {
       {"views", 2}
   };
 
+  // A longer idle period than usual, so that it holds as many timeseries samples as the
+  // usage phase's limit allows
+  static const std::map<std::string, int64_t> rum_active_params{
+      {"actions", 5}, {"idle_ms", 8000}
+  };
+
   static const std::vector<Scenario> scenarios{
       {"logging",
        "Log messages as fast as possible",
@@ -155,6 +173,24 @@ const std::vector<Scenario>& AllScenarios() {
        rum_session_params,
        rum_session_callgrind_params,
        &rum_workload},
+      {"rum_timeseries",
+       "The rum scenario, with timeseries collection requested",
+       {Feature::Rum, Feature::RumTimeseries},
+       rum_session_params,
+       rum_session_callgrind_params,
+       &rum_workload},
+      {"rum_active",
+       "Keep a RUM session active while idle",
+       {Feature::Rum},
+       rum_active_params,
+       {},
+       &rum_active_workload},
+      {"rum_active_timeseries",
+       "The rum_active scenario, with timeseries collection requested",
+       {Feature::Rum, Feature::RumTimeseries},
+       rum_active_params,
+       {},
+       &rum_active_workload},
       {"crash_reporting",
        "Run with crash reporting installed",
        {Feature::CrashReporting},
